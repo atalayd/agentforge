@@ -221,3 +221,60 @@
   background: transparent;
   text-align: left;
 }
+
+/* Run view: new steps slide in, the finished answer settles once. */
+@keyframes af-step-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.af-step-in {
+  animation: af-step-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes af-settle {
+  0% { opacity: 0; transform: scale(0.98); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45); }
+  60% { opacity: 1; transform: scale(1); box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+}
+.af-settle {
+  animation: af-settle 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes af-dot-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.7); }
+}
+.af-dot-pulse {
+  animation: af-dot-pulse 1s ease-in-out infinite;
+}
+
+/* The finished glow eases in instead of snapping on. */
+.react-flow__node > div {
+  transition: box-shadow 0.35s ease, border-color 0.35s ease;
+}
+.react-flow__edge-path {
+  transition: stroke 0.3s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .af-node-running,
+  .af-token-stream,
+  .af-step-in,
+  .af-settle,
+  .af-dot-pulse,
+  .af-cursor,
+  .animate-ping,
+  .animate-spin,
+  .animate-pulse {
+    animation: none !important;
+  }
+  .react-flow__edge.animated path,
+  .react-flow__edge.animated .react-flow__edge-path {
+    animation: none !important;
+    stroke-dasharray: none !important;
+  }
+  .react-flow__node > div,
+  .react-flow__edge-path {
+    transition: none !important;
+  }
+}
