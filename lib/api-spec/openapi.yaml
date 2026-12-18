@@ -1,0 +1,913 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: API specification
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: me
+    description: Current user
+  - name: agents
+    description: Agent definitions
+  - name: workflows
+    description: Visual agent workflows
+  - name: runs
+    description: Workflow execution runs
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /me:
+    get:
+      operationId: getMe
+      tags: [me]
+      summary: Get the current authenticated user
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+  /me/stats:
+    get:
+      operationId: getMyStats
+      tags: [me]
+      summary: Dashboard summary for the current user
+      responses:
+        "200":
+          description: Stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserStats"
+  /me/audit:
+    get:
+      operationId: getMyAudit
+      tags: [me]
+      summary: Recent audit log entries for the current user
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200 } }
+        - { name: action, in: query, required: false, schema: { type: string }, description: "Exact action match, e.g. workflow.update" }
+        - { name: resourceType, in: query, required: false, schema: { type: string } }
+        - { name: since, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: until, in: query, required: false, schema: { type: string, format: date-time } }
+      responses:
+        "200":
+          description: Audit entries, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AuditEntry"
+  /me/invites:
+    get:
+      operationId: listMyInvites
+      tags: [me]
+      summary: List invite codes the current user has created
+      responses:
+        "200":
+          description: Invite codes
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/InviteCode" }
+    post:
+      operationId: createMyInvite
+      tags: [me]
+      summary: Generate a new invite code
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InviteCodeInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InviteCode" }
+  /me/invites/{code}:
+    delete:
+      operationId: revokeMyInvite
+      tags: [me]
+      summary: Revoke an invite code
+      parameters:
+        - { name: code, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Revoked }
+  /invites/{code}/redeem:
+    post:
+      operationId: redeemInvite
+      tags: [me]
+      summary: Redeem an invite code; upgrades the current user to pro
+      parameters:
+        - { name: code, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Redeemed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tier: { type: string, enum: [pro] }
+                  note: { type: string }
+                required: [tier]
+  /me/trends:
+    get:
+      operationId: getMyTrends
+      tags: [me]
+      summary: Per-day run/cost/success-rate buckets for dashboard sparklines
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 90 } }
+      responses:
+        "200":
+          description: Trend series
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserTrends"
+  /agents:
+    get:
+      operationId: listAgents
+      tags: [agents]
+      summary: List the user's agents
+      responses:
+        "200":
+          description: Agents
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Agent"
+    post:
+      operationId: createAgent
+      tags: [agents]
+      summary: Create an agent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+  /agents/{id}:
+    get:
+      operationId: getAgent
+      tags: [agents]
+      summary: Get an agent
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Agent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+    patch:
+      operationId: updateAgent
+      tags: [agents]
+      summary: Update an agent
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentInput"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+    delete:
+      operationId: deleteAgent
+      tags: [agents]
+      summary: Delete an agent
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Deleted }
+  /agents/import:
+    post:
+      operationId: importAgent
+      tags: [agents]
+      summary: Import an agent from a prompt or JSON definition
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportAgentRequest"
+      responses:
+        "201":
+          description: Imported
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+  /workflows:
+    get:
+      operationId: listWorkflows
+      tags: [workflows]
+      summary: List the user's workflows
+      responses:
+        "200":
+          description: Workflows
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Workflow"
+    post:
+      operationId: createWorkflow
+      tags: [workflows]
+      summary: Create a workflow
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkflowInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+  /workflows/{id}:
+    get:
+      operationId: getWorkflow
+      tags: [workflows]
+      summary: Get a workflow
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Workflow
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+    patch:
+      operationId: updateWorkflow
+      tags: [workflows]
+      summary: Update a workflow
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkflowInput"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+    delete:
+      operationId: deleteWorkflow
+      tags: [workflows]
+      summary: Delete a workflow
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Deleted }
+  /workflows/{id}/duplicate:
+    post:
+      operationId: duplicateWorkflow
+      tags: [workflows]
+      summary: Duplicate a workflow
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "201":
+          description: Duplicated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+  /workflows/{id}/publish:
+    post:
+      operationId: publishWorkflow
+      tags: [workflows]
+      summary: Snapshot the current draft as a new published version
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "201":
+          description: Newly created version
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowVersion"
+  /workflows/{id}/versions:
+    get:
+      operationId: listWorkflowVersions
+      tags: [workflows]
+      summary: List published versions of a workflow, newest first
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Versions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WorkflowVersion"
+  /workflows/{id}/runs:
+    get:
+      operationId: listWorkflowRuns
+      tags: [runs]
+      summary: List runs for a workflow
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: status, in: query, required: false, schema: { type: string }, description: "Comma-separated subset of running,succeeded,failed,cancelled" }
+        - { name: triggeredBy, in: query, required: false, schema: { type: string, enum: [manual, webhook, cron] } }
+        - { name: since, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: until, in: query, required: false, schema: { type: string, format: date-time } }
+      responses:
+        "200":
+          description: Runs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Run"
+    post:
+      operationId: createWorkflowRun
+      tags: [runs]
+      summary: Start a workflow run (returns run id; stream events from /runs/{id}/stream)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunInput"
+      responses:
+        "201":
+          description: Run started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Run"
+  /workflows/{id}/save-as-template:
+    post:
+      operationId: saveWorkflowAsTemplate
+      tags: [workflows]
+      summary: Snapshot a workflow + its agents as a personal template
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                description: { type: string }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserTemplate"
+  /runs:
+    get:
+      operationId: listRuns
+      tags: [runs]
+      summary: List the current user's runs across all workflows
+      parameters:
+        - { name: status, in: query, required: false, schema: { type: string } }
+        - { name: workflowId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: triggeredBy, in: query, required: false, schema: { type: string, enum: [manual, webhook, cron] } }
+        - { name: since, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: until, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200 } }
+      responses:
+        "200":
+          description: Runs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Run"
+  /runs/export.csv:
+    get:
+      operationId: exportRunsCsv
+      tags: [runs]
+      summary: Download the (filtered) run list as CSV
+      parameters:
+        - { name: status, in: query, required: false, schema: { type: string } }
+        - { name: workflowId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: triggeredBy, in: query, required: false, schema: { type: string, enum: [manual, webhook, cron] } }
+        - { name: since, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: until, in: query, required: false, schema: { type: string, format: date-time } }
+      responses:
+        "200":
+          description: CSV download
+          content:
+            text/csv: {}
+  /runs/{id}/cancel:
+    post:
+      operationId: cancelRun
+      tags: [runs]
+      summary: Cooperatively cancel a running execution
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Run"
+        "409": { description: Already finished }
+  /agents/{id}/test:
+    post:
+      operationId: testAgent
+      tags: [agents]
+      summary: One-shot agent invocation for the in-editor playground (SSE)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message: { type: string }
+              required: [message]
+      responses:
+        "200":
+          description: SSE stream of token chunks then done frame
+          content:
+            text/event-stream: {}
+  /user-templates:
+    get:
+      operationId: listUserTemplates
+      tags: [workflows]
+      summary: Personal templates the user has saved
+      responses:
+        "200":
+          description: Templates
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UserTemplate"
+  /user-templates/{id}:
+    delete:
+      operationId: deleteUserTemplate
+      tags: [workflows]
+      summary: Delete a personal template
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Deleted }
+  /user-templates/{id}/instantiate:
+    post:
+      operationId: instantiateUserTemplate
+      tags: [workflows]
+      summary: Spin up a new workflow from a personal template snapshot
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "201":
+          description: Created workflow
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+  /workflows/{id}/runs/{a}/diff/{b}:
+    get:
+      operationId: diffWorkflowRuns
+      tags: [runs]
+      summary: Per-node diff between two runs of the same workflow
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: a, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: b, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Diff payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunDiff"
+        "400":
+          description: Cannot diff a run against itself
+        "404":
+          description: Workflow or one/both runs not found
+  /runs/{id}:
+    get:
+      operationId: getRun
+      tags: [runs]
+      summary: Get a run with all events
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunWithEvents"
+  /runs/{id}/stream:
+    get:
+      operationId: streamRun
+      tags: [runs]
+      summary: SSE stream of live run events
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: SSE stream
+          content:
+            text/event-stream: {}
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status: { type: string }
+      required: [status]
+    Me:
+      type: object
+      properties:
+        id: { type: string }
+        email: { type: string, nullable: true }
+        name: { type: string, nullable: true }
+        tier:
+          type: string
+          enum: [free, pro]
+          description: "Effective entitlement tier (accounts for proExpiresAt)."
+        proExpiresAt: { type: string, format: date-time, nullable: true }
+        isAdmin: { type: boolean }
+        features:
+          type: object
+          additionalProperties: { type: boolean }
+          description: "Per-user feature flags managed from the admin panel."
+      required: [id, tier, isAdmin, features]
+    InviteCode:
+      type: object
+      properties:
+        code: { type: string }
+        createdByUserId: { type: string }
+        note: { type: string, nullable: true }
+        maxUses: { type: integer }
+        useCount: { type: integer }
+        expiresAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+      required: [code, createdByUserId, maxUses, useCount, createdAt]
+    InviteCodeInput:
+      type: object
+      properties:
+        note: { type: string }
+        maxUses: { type: integer, minimum: 1, maximum: 100 }
+        expiresAt: { type: string, format: date-time }
+    UserStats:
+      type: object
+      properties:
+        agentCount: { type: integer }
+        workflowCount: { type: integer }
+        runCount: { type: integer }
+        recentRuns:
+          type: array
+          items: { $ref: "#/components/schemas/Run" }
+      required: [agentCount, workflowCount, runCount, recentRuns]
+    Agent:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        role: { type: string }
+        systemPrompt: { type: string }
+        model: { type: string }
+        temperature: { type: number }
+        tools:
+          type: array
+          items: { type: string }
+        knowledge: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+      required: [id, name, description, role, systemPrompt, model, temperature, tools, knowledge, createdAt, updatedAt]
+    AgentInput:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        role: { type: string }
+        systemPrompt: { type: string }
+        model: { type: string }
+        temperature: { type: number }
+        tools:
+          type: array
+          items: { type: string }
+        knowledge: { type: string }
+      required: [name]
+    ImportAgentRequest:
+      type: object
+      properties:
+        source: { type: string, description: "Raw prompt text or a JSON agent definition" }
+      required: [source]
+    WorkflowNode:
+      type: object
+      properties:
+        id: { type: string }
+        type:
+          type: string
+          enum: [input, output, orchestrator, agent, tool]
+        position:
+          type: object
+          properties:
+            x: { type: number }
+            y: { type: number }
+          required: [x, y]
+        data:
+          type: object
+          properties:
+            label: { type: string }
+            agentId: { type: string, nullable: true }
+            tool:
+              type: string
+              nullable: true
+              description: |
+                For "tool" nodes, identifies the tool kind. Supported kinds:
+                - http_request: makes an HTTP call. Config: url, method, headers, body, allowedHosts, timeoutMs.
+                - web_search: queries DuckDuckGo. Config: query.
+                - json_transform: parses JSON input and extracts a path. Config: path.
+            config:
+              type: object
+              additionalProperties: true
+              description: Tool-specific configuration. See `tool` for the supported keys per kind.
+      required: [id, type, position, data]
+    WorkflowEdge:
+      type: object
+      properties:
+        id: { type: string }
+        source: { type: string }
+        target: { type: string }
+        label: { type: string }
+      required: [id, source, target]
+    WorkflowGraph:
+      type: object
+      properties:
+        nodes:
+          type: array
+          items: { $ref: "#/components/schemas/WorkflowNode" }
+        edges:
+          type: array
+          items: { $ref: "#/components/schemas/WorkflowEdge" }
+      required: [nodes, edges]
+    Workflow:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        graph: { $ref: "#/components/schemas/WorkflowGraph" }
+        tags:
+          type: array
+          items: { type: string }
+          description: "User-defined labels for filtering; capped server-side at 12 entries × 32 chars."
+        publishedVersionId:
+          type: string
+          format: uuid
+          nullable: true
+          description: "Pointer to the active workflow_versions row. Null = never published."
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+      required: [id, name, description, graph, tags, createdAt, updatedAt]
+    WorkflowInput:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        graph: { $ref: "#/components/schemas/WorkflowGraph" }
+        tags:
+          type: array
+          items: { type: string }
+      required: [name]
+    UserTemplate:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        userId: { type: string }
+        name: { type: string }
+        description: { type: string }
+        graph: { $ref: "#/components/schemas/WorkflowGraph" }
+        sourceWorkflowId: { type: string, format: uuid, nullable: true }
+        nodeCount: { type: integer }
+        agents:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        createdAt: { type: string, format: date-time }
+      required: [id, userId, name, description, graph, nodeCount, createdAt]
+    UserTrendsBucket:
+      type: object
+      properties:
+        day: { type: string, description: "YYYY-MM-DD UTC" }
+        runs: { type: integer }
+        succeeded: { type: integer }
+        failed: { type: integer }
+        cost: { type: number }
+        successRate: { type: integer, description: "0–100" }
+      required: [day, runs, succeeded, failed, cost, successRate]
+    UserTrends:
+      type: object
+      properties:
+        days: { type: integer }
+        series:
+          type: array
+          items: { $ref: "#/components/schemas/UserTrendsBucket" }
+      required: [days, series]
+    WorkflowVersion:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        workflowId: { type: string, format: uuid }
+        version: { type: integer, description: "Monotonic per-workflow version number, starts at 1" }
+        name: { type: string }
+        description: { type: string }
+        graph: { $ref: "#/components/schemas/WorkflowGraph" }
+        publishedBy: { type: string }
+        publishedAt: { type: string, format: date-time }
+      required: [id, workflowId, version, name, graph, publishedBy, publishedAt]
+    AuditEntry:
+      type: object
+      properties:
+        id: { type: integer }
+        userId: { type: string }
+        action: { type: string, description: "Dot-namespaced verb, e.g. workflow.create" }
+        resourceType: { type: string }
+        resourceId: { type: string, nullable: true }
+        before: { nullable: true }
+        after: { nullable: true }
+        ip: { type: string, nullable: true }
+        userAgent: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+      required: [id, userId, action, resourceType, createdAt]
+    Run:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        workflowId: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [running, succeeded, failed, cancelled]
+        input: { type: string }
+        output: { type: string, nullable: true }
+        error: { type: string, nullable: true }
+        triggeredBy: { type: string, enum: [manual, webhook, cron] }
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time, nullable: true }
+        versionId:
+          type: string
+          format: uuid
+          nullable: true
+          description: "Workflow version snapshot this run executed against. Null = ran against live draft."
+        inputTokens: { type: integer, nullable: true }
+        outputTokens: { type: integer, nullable: true }
+        costUsd: { type: string, nullable: true, description: "Total estimated cost in USD, fixed-precision string." }
+      required: [id, workflowId, status, input, triggeredBy, createdAt]
+    RunEvent:
+      type: object
+      properties:
+        id: { type: integer }
+        runId: { type: string, format: uuid }
+        seq: { type: integer }
+        type: { type: string }
+        nodeId: { type: string, nullable: true }
+        data:
+          type: object
+          additionalProperties: true
+        createdAt: { type: string, format: date-time }
+      required: [id, runId, seq, type, data, createdAt]
+    RunWithEvents:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        workflowId: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [running, succeeded, failed, cancelled]
+        input: { type: string }
+        output: { type: string, nullable: true }
+        error: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time, nullable: true }
+        versionId: { type: string, format: uuid, nullable: true }
+        inputTokens: { type: integer, nullable: true }
+        outputTokens: { type: integer, nullable: true }
+        costUsd: { type: string, nullable: true }
+        events:
+          type: array
+          items: { $ref: "#/components/schemas/RunEvent" }
+      required: [id, workflowId, status, input, createdAt, events]
+    RunInput:
+      type: object
+      properties:
+        input: { type: string }
+        version:
+          type: string
+          enum: [draft, published]
+          description: "Which graph to execute. Defaults to draft for manual runs."
+      required: [input]
+    RunDiffNodeSummary:
+      type: object
+      properties:
+        startedAt: { type: string, format: date-time, nullable: true }
+        finishedAt: { type: string, format: date-time, nullable: true }
+        durationMs: { type: integer, nullable: true }
+        status:
+          type: string
+          enum: [idle, running, finished, error]
+        input: {}
+        output: {}
+        error: { type: string, nullable: true }
+      required: [startedAt, finishedAt, durationMs, status, input, output, error]
+    RunDiffHeader:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string }
+        input: { type: string }
+        output: { type: string, nullable: true }
+        error: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time, nullable: true }
+        triggeredBy: { type: string }
+      required: [id, status, input, createdAt, triggeredBy]
+    RunDiffNode:
+      type: object
+      properties:
+        nodeId: { type: string }
+        label: { type: string }
+        type: { type: string }
+        changed: { type: boolean }
+        a: { $ref: "#/components/schemas/RunDiffNodeSummary" }
+        b: { $ref: "#/components/schemas/RunDiffNodeSummary" }
+      required: [nodeId, label, type, changed, a, b]
+    RunDiff:
+      type: object
+      properties:
+        workflow:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            graph: { $ref: "#/components/schemas/WorkflowGraph" }
+          required: [id, name, graph]
+        runA: { $ref: "#/components/schemas/RunDiffHeader" }
+        runB: { $ref: "#/components/schemas/RunDiffHeader" }
+        nodes:
+          type: array
+          items: { $ref: "#/components/schemas/RunDiffNode" }
+      required: [workflow, runA, runB, nodes]
