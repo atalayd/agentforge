@@ -1,14 +1,8 @@
 import { Router, type IRouter } from "express";
 import { and, eq, desc } from "drizzle-orm";
-import {
-  db,
-  agentsTable,
-  workflowsTable,
-  userTemplatesTable,
-  type WorkflowGraph,
-} from "@workspace/db";
+import { db, userTemplatesTable } from "@workspace/db";
 import { requireAuth } from "../middlewares/auth";
-import { TEMPLATES, getTemplate } from "../lib/templates";
+import { TEMPLATES, getTemplate, createWorkflowFromTemplate } from "../lib/templates";
 
 const router: IRouter = Router();
 
@@ -37,58 +31,7 @@ router.post(
       return;
     }
 
-    // All-or-nothing: any failure rolls back the agent inserts so we never
-    // leave orphaned agents behind.
-    const wf = await db.transaction(async (tx) => {
-      const agentKeyToId: Record<string, string> = {};
-      for (const a of tmpl.agents) {
-        const [row] = await tx
-          .insert(agentsTable)
-          .values({
-            userId: req.userId!,
-            name: a.spec.name,
-            description: a.spec.description ?? "",
-            role: a.spec.role ?? "worker",
-            systemPrompt: a.spec.systemPrompt ?? "",
-            model: a.spec.model ?? "gpt-5-mini",
-            temperature: a.spec.temperature ?? 1,
-            tools: a.spec.tools ?? [],
-            knowledge: a.spec.knowledge ?? "",
-          })
-          .returning({ id: agentsTable.id });
-        agentKeyToId[a.key] = row.id;
-      }
-
-      const graph: WorkflowGraph = {
-        nodes: tmpl.graph.nodes.map((n) => {
-          if (
-            n.type === "agent" &&
-            typeof n.data.agentId === "string" &&
-            n.data.agentId.startsWith("agentKey:")
-          ) {
-            const key = n.data.agentId.slice("agentKey:".length);
-            const realId = agentKeyToId[key];
-            if (!realId) {
-              throw new Error(`Template ${tmpl.slug} references unknown agent key: ${key}`);
-            }
-            return { ...n, data: { ...n.data, agentId: realId } };
-          }
-          return n;
-        }),
-        edges: tmpl.graph.edges.map((e) => ({ ...e })),
-      };
-
-      const [created] = await tx
-        .insert(workflowsTable)
-        .values({
-          userId: req.userId!,
-          name: tmpl.name,
-          description: tmpl.description,
-          graph,
-        })
-        .returning();
-      return created;
-    });
+    const wf = await createWorkflowFromTemplate(req.userId!, tmpl);
     req.audit?.({
       action: "template.instantiate",
       resourceType: "workflow",
@@ -152,56 +95,7 @@ router.post(
       return;
     }
 
-    const wf = await db.transaction(async (tx) => {
-      const agentKeyToId: Record<string, string> = {};
-      for (const a of tmpl.agents) {
-        const [row] = await tx
-          .insert(agentsTable)
-          .values({
-            userId: req.userId!,
-            name: a.spec.name,
-            description: a.spec.description ?? "",
-            role: a.spec.role ?? "worker",
-            systemPrompt: a.spec.systemPrompt ?? "",
-            model: a.spec.model ?? "gpt-5-mini",
-            temperature: a.spec.temperature ?? 1,
-            tools: a.spec.tools ?? [],
-            knowledge: a.spec.knowledge ?? "",
-          })
-          .returning({ id: agentsTable.id });
-        agentKeyToId[a.key] = row.id;
-      }
-
-      const graph: WorkflowGraph = {
-        nodes: tmpl.graph.nodes.map((n) => {
-          if (
-            n.type === "agent" &&
-            typeof n.data.agentId === "string" &&
-            n.data.agentId.startsWith("agentKey:")
-          ) {
-            const key = n.data.agentId.slice("agentKey:".length);
-            const realId = agentKeyToId[key];
-            if (!realId) {
-              throw new Error(`Template ${tmpl.id} references unknown agent key: ${key}`);
-            }
-            return { ...n, data: { ...n.data, agentId: realId } };
-          }
-          return n;
-        }),
-        edges: tmpl.graph.edges.map((e) => ({ ...e })),
-      };
-
-      const [created] = await tx
-        .insert(workflowsTable)
-        .values({
-          userId: req.userId!,
-          name: tmpl.name,
-          description: tmpl.description,
-          graph,
-        })
-        .returning();
-      return created;
-    });
+    const wf = await createWorkflowFromTemplate(req.userId!, tmpl);
     req.audit?.({
       action: "template.instantiate",
       resourceType: "workflow",

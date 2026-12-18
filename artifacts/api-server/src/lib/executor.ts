@@ -11,20 +11,25 @@ import {
 } from "@workspace/db";
 import { runStreamHub } from "./runStream";
 import { logger } from "./logger";
-import { chatStream, chatComplete, type TokenUsage, type UsageSink } from "./ai";
+import { chatStream, chatComplete, demoMode, type ChatMessage, type UsageSink } from "./ai";
 import { runTool } from "./tools";
 
-interface UsageAccum {
+export type UsageTotals = {
   inputTokens: number;
   outputTokens: number;
   costUsd: number;
-}
+};
 
-function makeUsageSink(accum: UsageAccum): UsageSink {
-  return (u: TokenUsage) => {
-    accum.inputTokens += u.inputTokens;
-    accum.outputTokens += u.outputTokens;
-    accum.costUsd += u.costUsd;
+/**
+ * Adds each model call to the run's running totals and publishes the new
+ * totals as a "usage" event, so the run view can count up while it runs.
+ */
+export function makeUsageSink(totals: UsageTotals, publish: (t: UsageTotals) => Promise<void>): UsageSink {
+  return async (u) => {
+    totals.inputTokens += u.inputTokens;
+    totals.outputTokens += u.outputTokens;
+    totals.costUsd += u.costUsd;
+    await publish({ ...totals });
   };
 }
 
@@ -172,17 +177,7 @@ async function runOrchestratorNode(
     `\n\nYou can call any of these children: ${children.map((c) => c.fnName).join(", ")}. Call a child by invoking its function with an "input" string. After receiving its output, either call another child or write your final answer.`,
   ].join("");
 
-  const messages: Array<{
-    role: "system" | "user" | "assistant" | "tool";
-    content: string | null;
-    tool_calls?: Array<{
-      id: string;
-      type: "function";
-      function: { name: string; arguments: string };
-    }>;
-    tool_call_id?: string;
-    name?: string;
-  }> = [
+  const messages: ChatMessage[] = [
     { role: "system", content: systemPrompt },
     { role: "user", content: inputText },
   ];
@@ -264,6 +259,7 @@ async function runOrchestratorNode(
       await emit("node.started", child.node.id, {
         type: child.node.type,
         label: child.node.data?.label,
+        input: parsedInput,
         viaOrchestrator: node.id,
       });
       try {
@@ -325,7 +321,7 @@ export async function executeWorkflow(
     }
   };
 
-  await emit("run.started", null, { input });
+  await emit("run.started", null, { input, demo: demoMode });
 
   const nodes = workflow.graph.nodes;
   const edges = workflow.graph.edges;
@@ -333,8 +329,8 @@ export async function executeWorkflow(
   const outputs = new Map<string, string>();
   const claimedByOrchestrator = new Set<string>();
   const agentMap = new Map<string, Agent>();
-  const usageAccum: UsageAccum = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
-  const onUsage = makeUsageSink(usageAccum);
+  const usageAccum: UsageTotals = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
+  const onUsage = makeUsageSink(usageAccum, (t) => emit("usage", null, t));
 
   let finalOutput = "";
   let failed = false;
@@ -390,6 +386,7 @@ export async function executeWorkflow(
       await emit("node.started", node.id, {
         type: node.type,
         label: node.data?.label,
+        input: nodeInput,
       });
 
       try {
@@ -462,7 +459,9 @@ export async function executeWorkflow(
             onUsage,
           );
           nodeOutput = result.output;
-          for (const id of result.claimed) claimedByOrchestrator.add(id);
+          // Children the orchestrator chose not to call stay idle: they belong
+          // to the orchestrator and never run on their own afterwards.
+          for (const child of children) claimedByOrchestrator.add(child.node.id);
         }
         outputs.set(node.id, nodeOutput);
         await emit("node.finished", node.id, { output: nodeOutput });

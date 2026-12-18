@@ -1,9 +1,17 @@
-// AI provider wrapper. Uses live OpenAI when configured; otherwise (or when
-// AGENTFORGE_MOCK_AI=1) returns deterministic mock responses so the full
-// UI/executor/replay flow is exercisable without a real key.
+// Model calls. With OPENAI_API_KEY set this talks to OpenAI (or the endpoint
+// in OPENAI_BASE_URL). Without a key, or with AGENTFORGE_DEMO=1, it runs in
+// demo mode: sample replies from ./demo with realistic timing and token
+// counts, so every screen works without an account anywhere.
 
 import { openai, isOpenAIConfigured } from "@workspace/integrations-openai-ai-server";
 import { logger } from "./logger";
+import {
+  demoLatencyMs,
+  demoOrchestratorAnswer,
+  demoReply,
+  demoRoleFor,
+  topicOf,
+} from "./demo";
 
 export type ToolCall = {
   id: string;
@@ -11,7 +19,7 @@ export type ToolCall = {
   function: { name: string; arguments: string };
 };
 
-type ChatMessage = {
+export type ChatMessage = {
   role: "system" | "user" | "assistant" | "tool";
   content: string | null;
   tool_calls?: ToolCall[];
@@ -19,7 +27,7 @@ type ChatMessage = {
   name?: string;
 };
 
-type ToolDef = {
+export type ToolDef = {
   type: "function";
   function: {
     name: string;
@@ -28,248 +36,182 @@ type ToolDef = {
   };
 };
 
-export const aiMockMode: boolean =
-  process.env.AGENTFORGE_MOCK_AI === "1" || !isOpenAIConfigured;
+export const demoMode: boolean = process.env.AGENTFORGE_DEMO === "1" || !isOpenAIConfigured;
 
 // ---------- Usage / pricing ----------------------------------------------
 
-export interface TokenUsage {
+export type TokenUsage = {
   model: string;
   inputTokens: number;
   outputTokens: number;
   costUsd: number;
-}
+};
 
 /**
- * USD per 1M tokens. Numbers are best-effort published rates as of 2026Q2;
- * adjust as the provider price sheet moves. Unknown models fall back to a
- * conservative middle-of-the-road rate so we never silently report $0.
+ * USD per 1M tokens, from the provider's published price sheet. Unknown
+ * models fall back to a middle rate so a run never reports $0 by accident.
  */
 const PRICING: Record<string, { in: number; out: number }> = {
-  "gpt-4o-mini": { in: 0.15, out: 0.60 },
-  "gpt-4o": { in: 2.50, out: 10.00 },
-  "gpt-4.1": { in: 2.00, out: 8.00 },
-  "gpt-4.1-mini": { in: 0.40, out: 1.60 },
-  "gpt-4.1-nano": { in: 0.10, out: 0.40 },
-  "gpt-5": { in: 1.25, out: 10.00 },
-  "gpt-5-mini": { in: 0.25, out: 2.00 },
-  "gpt-5-nano": { in: 0.05, out: 0.40 },
-  "o3-mini": { in: 1.10, out: 4.40 },
+  "gpt-4o-mini": { in: 0.15, out: 0.6 },
+  "gpt-4o": { in: 2.5, out: 10.0 },
+  "gpt-4.1": { in: 2.0, out: 8.0 },
+  "gpt-4.1-mini": { in: 0.4, out: 1.6 },
+  "gpt-4.1-nano": { in: 0.1, out: 0.4 },
+  "gpt-5": { in: 1.25, out: 10.0 },
+  "gpt-5-mini": { in: 0.25, out: 2.0 },
+  "gpt-5-nano": { in: 0.05, out: 0.4 },
+  "o3-mini": { in: 1.1, out: 4.4 },
 };
-const FALLBACK_PRICE = { in: 0.50, out: 1.50 };
+const FALLBACK_PRICE = { in: 0.5, out: 1.5 };
 
 export function priceFor(model: string, inputTokens: number, outputTokens: number): number {
   const p = PRICING[model] ?? FALLBACK_PRICE;
-  return ((inputTokens * p.in) + (outputTokens * p.out)) / 1_000_000;
+  return (inputTokens * p.in + outputTokens * p.out) / 1_000_000;
 }
 
-/**
- * Rough offline approximation: ~4 chars per token is the common heuristic
- * for English. Used in mock mode so the dashboard isn't always $0, and as a
- * fallback when the live API doesn't return usage (some streaming reasoners).
- */
+/** About four characters per token for English text. */
 export function estimateTokens(text: string): number {
   if (!text) return 0;
   return Math.max(1, Math.ceil(text.length / 4));
 }
 
-export type UsageSink = (u: TokenUsage) => void;
+export type UsageSink = (u: TokenUsage) => void | Promise<void>;
 
-if (aiMockMode) {
-  logger.warn(
-    {
-      reason:
-        process.env.AGENTFORGE_MOCK_AI === "1"
-          ? "AGENTFORGE_MOCK_AI=1"
-          : "OpenAI client not configured",
-    },
-    "AI executor running in MOCK mode — replace with real OpenAI key to switch to live inference.",
-  );
-}
-
-// ---------- Mock generators ----------------------------------------------
-
-function summariseInput(input: string, maxWords = 20): string {
-  const words = input.trim().split(/\s+/).filter(Boolean).slice(0, maxWords);
-  return words.join(" ");
-}
-
-function mockReplyFor(systemPrompt: string, userInput: string): string {
-  const role =
-    /orchestrat/i.test(systemPrompt) ? "orchestrator" :
-    /research/i.test(systemPrompt) ? "researcher" :
-    /writ/i.test(systemPrompt) ? "writer" :
-    /code|engineer|develop/i.test(systemPrompt) ? "engineer" :
-    /summari[sz]/i.test(systemPrompt) ? "summariser" :
-    "assistant";
-  const gist = summariseInput(userInput) || "the request";
-  return [
-    `[mock-${role}] Acknowledged: "${gist}".`,
-    "",
-    "Here is a deterministic placeholder response generated without calling OpenAI.",
-    "Plug in a real AI_INTEGRATIONS_OPENAI_API_KEY (and unset AGENTFORGE_MOCK_AI)",
-    "to replace this with live inference. The surrounding workflow — streaming,",
-    "edge animation, persistence, replay — is fully exercised by this mock path.",
-  ].join("\n");
-}
-
-async function* tokenizeMock(text: string, chunkSize = 6): AsyncIterable<string> {
-  const words = text.split(/(\s+)/);
-  let buffer = "";
-  for (const w of words) {
-    buffer += w;
-    if (buffer.length >= chunkSize) {
-      // simulate streaming latency without slowing tests down too much
-      await new Promise((r) => setTimeout(r, 8));
-      yield buffer;
-      buffer = "";
-    }
-  }
-  if (buffer) {
-    await new Promise((r) => setTimeout(r, 8));
-    yield buffer;
-  }
-}
-
-// ---------- Public API ---------------------------------------------------
-
-export interface ChatStreamOpts {
-  model: string;
-  messages: ChatMessage[];
-  maxCompletionTokens?: number;
-  onUsage?: UsageSink;
-}
-
-function reportUsage(
+async function reportUsage(
   onUsage: UsageSink | undefined,
   model: string,
   inputTokens: number,
   outputTokens: number,
-): void {
-  if (!onUsage) return;
-  onUsage({
-    model,
-    inputTokens,
-    outputTokens,
-    costUsd: priceFor(model, inputTokens, outputTokens),
-  });
+): Promise<void> {
+  await onUsage?.({ model, inputTokens, outputTokens, costUsd: priceFor(model, inputTokens, outputTokens) });
 }
 
 function estimateMessagesTokens(messages: ChatMessage[]): number {
   let total = 0;
   for (const m of messages) {
     if (typeof m.content === "string") total += estimateTokens(m.content);
-    if (m.tool_calls) {
-      for (const tc of m.tool_calls) {
-        total += estimateTokens(tc.function?.arguments ?? "");
-      }
-    }
+    for (const tc of m.tool_calls ?? []) total += estimateTokens(tc.function.arguments);
   }
   return total;
 }
 
-/**
- * Streams a chat completion. Yields raw text deltas.
- * Falls back to mock if the live call fails or mock mode is active.
- */
-export async function* chatStream(
-  opts: ChatStreamOpts,
-): AsyncIterable<string> {
-  const useMock = aiMockMode;
-  if (!useMock) {
-    try {
-      const stream = await openai.chat.completions.create({
-        model: opts.model,
-        max_completion_tokens: opts.maxCompletionTokens ?? 8192,
-        messages: opts.messages as Parameters<
-          typeof openai.chat.completions.create
-        >[0]["messages"],
-        stream: true,
-        // Ask OpenAI to send a terminal usage chunk; harmless if unsupported.
-        stream_options: { include_usage: true },
-      });
-      let any = false;
-      let streamedText = "";
-      let usageIn = 0;
-      let usageOut = 0;
-      for await (const chunk of stream) {
-        const delta = chunk.choices[0]?.delta?.content;
-        if (delta) {
-          any = true;
-          streamedText += delta;
-          yield delta;
-        }
-        const u = (chunk as { usage?: { prompt_tokens?: number; completion_tokens?: number } }).usage;
-        if (u) {
-          usageIn = u.prompt_tokens ?? usageIn;
-          usageOut = u.completion_tokens ?? usageOut;
-        }
-      }
-      if (any) {
-        reportUsage(
-          opts.onUsage,
-          opts.model,
-          usageIn || estimateMessagesTokens(opts.messages),
-          usageOut || estimateTokens(streamedText),
-        );
-        return;
-      }
-      // Empty stream — bill the prompt we sent (the provider charged us for
-      // it even if no deltas came back) before retrying without streaming.
-      reportUsage(
-        opts.onUsage,
-        opts.model,
-        usageIn || estimateMessagesTokens(opts.messages),
-        usageOut || 0,
-      );
-      // Fallback to non-stream if empty (handles reasoning models that don't stream content).
-      const completion = await openai.chat.completions.create({
-        model: opts.model,
-        max_completion_tokens: opts.maxCompletionTokens ?? 8192,
-        messages: opts.messages as Parameters<
-          typeof openai.chat.completions.create
-        >[0]["messages"],
-      });
-      const text = completion.choices[0]?.message?.content ?? "";
-      reportUsage(
-        opts.onUsage,
-        opts.model,
-        completion.usage?.prompt_tokens ?? estimateMessagesTokens(opts.messages),
-        completion.usage?.completion_tokens ?? estimateTokens(text),
-      );
-      if (text) yield text;
-      return;
-    } catch (err) {
-      logger.warn(
-        { err, model: opts.model },
-        "Live OpenAI stream failed — falling back to mock response",
-      );
-      // fall through to mock
-    }
-  }
+// ---------- Demo timing --------------------------------------------------
 
-  const sys =
-    opts.messages.find((m) => m.role === "system")?.content ?? "";
-  const user =
-    [...opts.messages].reverse().find((m) => m.role === "user")?.content ?? "";
-  const reply = mockReplyFor(
-    typeof sys === "string" ? sys : "",
-    typeof user === "string" ? user : "",
-  );
-  let streamed = "";
-  for await (const piece of tokenizeMock(reply)) {
-    streamed += piece;
-    yield piece;
-  }
-  reportUsage(
-    opts.onUsage,
-    opts.model,
-    estimateMessagesTokens(opts.messages),
-    estimateTokens(streamed),
-  );
+// Tests set this to 0 so a full workflow runs in milliseconds.
+let demoDelayScale = 1;
+export function setDemoDelayScale(scale: number): void {
+  demoDelayScale = scale;
 }
 
-export interface ChatCompleteOpts {
+/** A pause that shrinks with the demo delay scale. */
+export function demoPause(ms: number): Promise<void> {
+  const scaled = ms * demoDelayScale;
+  return scaled > 0 ? new Promise((r) => setTimeout(r, scaled)) : Promise.resolve();
+}
+const sleep = demoPause;
+
+/** Streams text a few words at a time, roughly the pace of a fast model. */
+async function* streamDemoText(text: string): AsyncIterable<string> {
+  const pieces = text.split(/(\s+)/);
+  let buffer = "";
+  let words = 0;
+  for (const piece of pieces) {
+    buffer += piece;
+    if (/\S/.test(piece)) words++;
+    if (words >= 2) {
+      await sleep(28 + (buffer.length % 5) * 6);
+      yield buffer;
+      buffer = "";
+      words = 0;
+    }
+  }
+  if (buffer) {
+    await sleep(30);
+    yield buffer;
+  }
+}
+
+function lastUserText(messages: ChatMessage[]): string {
+  const m = [...messages].reverse().find((x) => x.role === "user");
+  return typeof m?.content === "string" ? m.content : "";
+}
+
+function systemText(messages: ChatMessage[]): string {
+  const m = messages.find((x) => x.role === "system");
+  return typeof m?.content === "string" ? m.content : "";
+}
+
+// ---------- Public API ---------------------------------------------------
+
+export type ChatStreamOpts = {
+  model: string;
+  messages: ChatMessage[];
+  maxCompletionTokens?: number;
+  onUsage?: UsageSink;
+};
+
+/** Streams a chat completion and yields text deltas. */
+export async function* chatStream(opts: ChatStreamOpts): AsyncIterable<string> {
+  if (demoMode) {
+    const user = lastUserText(opts.messages);
+    const reply = demoReply(demoRoleFor(systemText(opts.messages)), user);
+    await sleep(demoLatencyMs(user, 350));
+    let streamed = "";
+    for await (const piece of streamDemoText(reply)) {
+      streamed += piece;
+      yield piece;
+    }
+    await reportUsage(opts.onUsage, opts.model, estimateMessagesTokens(opts.messages), estimateTokens(streamed));
+    return;
+  }
+
+  const messages = opts.messages as Parameters<typeof openai.chat.completions.create>[0]["messages"];
+  const stream = await openai.chat.completions.create({
+    model: opts.model,
+    max_completion_tokens: opts.maxCompletionTokens ?? 8192,
+    messages,
+    stream: true,
+    stream_options: { include_usage: true },
+  });
+  let streamedText = "";
+  let usageIn = 0;
+  let usageOut = 0;
+  for await (const chunk of stream) {
+    const delta = chunk.choices[0]?.delta?.content;
+    if (delta) {
+      streamedText += delta;
+      yield delta;
+    }
+    if (chunk.usage) {
+      usageIn = chunk.usage.prompt_tokens ?? usageIn;
+      usageOut = chunk.usage.completion_tokens ?? usageOut;
+    }
+  }
+  await reportUsage(
+    opts.onUsage,
+    opts.model,
+    usageIn || estimateMessagesTokens(opts.messages),
+    usageOut || estimateTokens(streamedText),
+  );
+  if (streamedText) return;
+
+  // Some reasoning models return nothing when streamed; ask once more without streaming.
+  const completion = await openai.chat.completions.create({
+    model: opts.model,
+    max_completion_tokens: opts.maxCompletionTokens ?? 8192,
+    messages,
+  });
+  const text = completion.choices[0]?.message?.content ?? "";
+  await reportUsage(
+    opts.onUsage,
+    opts.model,
+    completion.usage?.prompt_tokens ?? estimateMessagesTokens(opts.messages),
+    completion.usage?.completion_tokens ?? estimateTokens(text),
+  );
+  if (text) yield text;
+}
+
+export type ChatCompleteOpts = {
   model: string;
   messages: ChatMessage[];
   tools?: ToolDef[];
@@ -277,145 +219,112 @@ export interface ChatCompleteOpts {
   maxCompletionTokens?: number;
   responseFormat?: "json_object" | "text";
   onUsage?: UsageSink;
-}
+};
 
-export interface ChatCompleteResult {
+export type ChatCompleteResult = {
   content: string | null;
   toolCalls: ToolCall[];
+};
+
+/**
+ * In demo mode the orchestrator calls each connected child once, in the order
+ * the edges were drawn, handing each one the request plus the previous
+ * child's output. Then it writes the final answer from what came back.
+ */
+export function demoOrchestratorStep(messages: ChatMessage[], tools: ToolDef[], allowTools: boolean): ChatCompleteResult {
+  const called: string[] = [];
+  for (const m of messages) {
+    for (const tc of m.tool_calls ?? []) called.push(tc.function.name);
+  }
+  const request = lastUserText(messages);
+  const next = allowTools ? tools.find((t) => !called.includes(t.function.name)) : undefined;
+  if (next) {
+    const toolReplies = messages.filter((m) => m.role === "tool");
+    const previous = toolReplies[toolReplies.length - 1]?.content ?? "";
+    const input = previous ? `${request}\n\nWork so far:\n${previous.slice(0, 1500)}` : request;
+    return {
+      content: null,
+      toolCalls: [
+        {
+          id: `demo_call_${called.length + 1}`,
+          type: "function",
+          function: { name: next.function.name, arguments: JSON.stringify({ input }) },
+        },
+      ],
+    };
+  }
+  const outputs = messages
+    .filter((m) => m.role === "tool")
+    .map((m) => {
+      const call = messages
+        .flatMap((x) => x.tool_calls ?? [])
+        .find((tc) => tc.id === m.tool_call_id);
+      return { name: call?.function.name ?? "", output: m.content ?? "" };
+    });
+  return { content: demoOrchestratorAnswer(outputs), toolCalls: [] };
 }
 
-// Non-streaming chat completion with optional tool calling. Used by the
-// orchestrator routing loop and the agent-import LLM extractor.
-export async function chatComplete(
-  opts: ChatCompleteOpts,
-): Promise<ChatCompleteResult> {
-  const useMock = aiMockMode;
-  if (!useMock) {
-    try {
-      const completion = await openai.chat.completions.create({
-        model: opts.model,
-        max_completion_tokens: opts.maxCompletionTokens ?? 4096,
-        messages: opts.messages as Parameters<
-          typeof openai.chat.completions.create
-        >[0]["messages"],
-        ...(opts.tools ? { tools: opts.tools } : {}),
-        ...(opts.toolChoice ? { tool_choice: opts.toolChoice } : {}),
-        ...(opts.responseFormat
-          ? { response_format: { type: opts.responseFormat } }
-          : {}),
-      });
-      const choice = completion.choices[0]?.message;
-      const calls = (choice?.tool_calls ?? []).filter(
-        (tc): tc is ToolCall => tc.type === "function",
-      );
-      const result: ChatCompleteResult = {
-        content: choice?.content ?? null,
-        toolCalls: calls.map((tc) => ({
-          id: tc.id,
-          type: "function",
-          function: { name: tc.function.name, arguments: tc.function.arguments },
-        })),
-      };
-      const outputText =
-        (result.content ?? "") +
-        result.toolCalls.map((tc) => tc.function.arguments ?? "").join("");
-      reportUsage(
-        opts.onUsage,
-        opts.model,
-        completion.usage?.prompt_tokens ?? estimateMessagesTokens(opts.messages),
-        completion.usage?.completion_tokens ?? estimateTokens(outputText),
-      );
-      return result;
-    } catch (err) {
-      logger.warn(
-        { err, model: opts.model },
-        "Live OpenAI completion failed — falling back to mock response",
-      );
-      // fall through to mock
+function demoImportedAgent(description: string): string {
+  const name = topicOf(description).replace(/^(an?|the)\s+/i, "");
+  return JSON.stringify({
+    name: name.charAt(0).toUpperCase() + name.slice(1, 40),
+    description: description.trim().split(/\n/)[0]?.slice(0, 140) ?? "",
+    role: "worker",
+    systemPrompt: description.slice(0, 1000),
+    model: "gpt-5-mini",
+    tools: [],
+    knowledge: "",
+  });
+}
+
+/** Non-streaming completion with optional tool calling (orchestrator routing, agent import, playground). */
+export async function chatComplete(opts: ChatCompleteOpts): Promise<ChatCompleteResult> {
+  if (demoMode) {
+    const user = lastUserText(opts.messages);
+    let result: ChatCompleteResult;
+    if (opts.responseFormat === "json_object") {
+      result = { content: demoImportedAgent(user), toolCalls: [] };
+    } else if (opts.tools && opts.tools.length > 0) {
+      await sleep(demoLatencyMs(`${user}${opts.messages.length}`, 450));
+      result = demoOrchestratorStep(opts.messages, opts.tools, opts.toolChoice !== "none");
+    } else {
+      await sleep(demoLatencyMs(user, 300));
+      result = { content: demoReply(demoRoleFor(systemText(opts.messages)), user), toolCalls: [] };
     }
+    const outputText =
+      (result.content ?? "") + result.toolCalls.map((tc) => tc.function.arguments).join("");
+    await reportUsage(opts.onUsage, opts.model, estimateMessagesTokens(opts.messages), estimateTokens(outputText));
+    return result;
   }
 
-  // ----- Mock branch -----
-  const sys =
-    opts.messages.find((m) => m.role === "system")?.content ?? "";
-  const user =
-    [...opts.messages].reverse().find((m) => m.role === "user")?.content ?? "";
-
-  // json_object responses must JSON.parse cleanly downstream.
-  if (opts.responseFormat === "json_object") {
-    const userStr = typeof user === "string" ? user : "";
-    const guessName =
-      userStr
-        .split(/[.\n]/)[0]
-        ?.replace(/^(an?\s+|the\s+)/i, "")
-        .slice(0, 40)
-        .trim() || "Imported Agent";
-    const json = JSON.stringify({
-      name: guessName.charAt(0).toUpperCase() + guessName.slice(1),
-      description: "Mock-imported agent (real LLM extraction unavailable).",
-      role: "worker",
-      systemPrompt: userStr.slice(0, 500),
-      model: "gpt-5-mini",
-      tools: [],
-      knowledge: "",
-    });
-    reportUsage(
-      opts.onUsage,
-      opts.model,
-      estimateMessagesTokens(opts.messages),
-      estimateTokens(json),
-    );
-    return { content: json, toolCalls: [] };
-  }
-
-  // Cycle through each child tool exactly once across rounds.
-  if (opts.tools && opts.tools.length > 0 && opts.toolChoice !== "none") {
-    const calledNames = new Set<string>();
-    for (const m of opts.messages) {
-      if (m.role === "assistant" && Array.isArray(m.tool_calls)) {
-        for (const tc of m.tool_calls) {
-          if (tc?.function?.name) calledNames.add(tc.function.name);
-        }
-      }
-    }
-    const next = opts.tools.find((t) => !calledNames.has(t.function.name));
-    if (next) {
-      const userStr = typeof user === "string" ? user : "";
-      const idx = calledNames.size + 1;
-      const args = JSON.stringify({
-        input: summariseInput(userStr, 30) || "Process this request.",
-      });
-      reportUsage(
-        opts.onUsage,
-        opts.model,
-        estimateMessagesTokens(opts.messages),
-        estimateTokens(args),
-      );
-      return {
-        content: null,
-        toolCalls: [
-          {
-            id: `mock_call_${idx}_${next.function.name}`,
-            type: "function",
-            function: {
-              name: next.function.name,
-              arguments: args,
-            },
-          },
-        ],
-      };
-    }
-  }
-
-  const finalText = mockReplyFor(
-    typeof sys === "string" ? sys : "",
-    typeof user === "string" ? user : "",
+  const completion = await openai.chat.completions.create({
+    model: opts.model,
+    max_completion_tokens: opts.maxCompletionTokens ?? 4096,
+    messages: opts.messages as Parameters<typeof openai.chat.completions.create>[0]["messages"],
+    ...(opts.tools ? { tools: opts.tools } : {}),
+    ...(opts.toolChoice ? { tool_choice: opts.toolChoice } : {}),
+    ...(opts.responseFormat ? { response_format: { type: opts.responseFormat } } : {}),
+  });
+  const choice = completion.choices[0]?.message;
+  const toolCalls: ToolCall[] = (choice?.tool_calls ?? []).flatMap((tc) =>
+    tc.type === "function"
+      ? [{ id: tc.id, type: "function" as const, function: { name: tc.function.name, arguments: tc.function.arguments } }]
+      : [],
   );
-  reportUsage(
+  const result: ChatCompleteResult = { content: choice?.content ?? null, toolCalls };
+  const outputText = (result.content ?? "") + toolCalls.map((tc) => tc.function.arguments).join("");
+  await reportUsage(
     opts.onUsage,
     opts.model,
-    estimateMessagesTokens(opts.messages),
-    estimateTokens(finalText),
+    completion.usage?.prompt_tokens ?? estimateMessagesTokens(opts.messages),
+    completion.usage?.completion_tokens ?? estimateTokens(outputText),
   );
-  return { content: finalText, toolCalls: [] };
+  return result;
+}
+
+if (demoMode) {
+  logger.info(
+    { reason: process.env.AGENTFORGE_DEMO === "1" ? "AGENTFORGE_DEMO=1" : "no OPENAI_API_KEY" },
+    "Demo mode: agents reply with sample text. Set OPENAI_API_KEY for real model calls.",
+  );
 }

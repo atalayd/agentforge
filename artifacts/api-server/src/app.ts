@@ -9,6 +9,7 @@ import {
 import router from "./routes";
 import { logger } from "./lib/logger";
 import { auditMiddleware } from "./middlewares/audit";
+import { authMode } from "./middlewares/auth";
 
 const app: Express = express();
 
@@ -39,9 +40,9 @@ app.use(
 
 app.use(CLERK_PROXY_PATH, clerkProxyMiddleware());
 
-// Same-origin in production via the artifact proxy. In dev, the iframe proxy
-// preserves Origin so we restrict to an explicit allowlist. Outside development
-// we fail closed when ALLOWED_ORIGINS is unset (since `credentials: true`
+// The web app reaches the API through the Vite proxy in development and the
+// same origin in production, so cross-origin callers need an explicit
+// allowlist. Outside development we fail closed when ALLOWED_ORIGINS is unset (since `credentials: true`
 // makes a permissive default unsafe).
 const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? "")
   .split(",")
@@ -60,8 +61,8 @@ app.use(
       // Same-origin/server-to-server requests have no Origin header.
       if (!origin) return cb(null, true);
       if (allowedOrigins.includes(origin)) return cb(null, true);
-      // In development, fall back to allowing any origin so the workspace
-      // iframe proxy works without configuration.
+      // In development, allow any origin so a web app on another local port
+      // works without configuration.
       if (isDev && allowedOrigins.length === 0) return cb(null, true);
       return cb(null, false);
     },
@@ -70,12 +71,14 @@ app.use(
 app.use(express.json({ limit: "5mb" }));
 app.use(express.urlencoded({ extended: true }));
 
-app.use(
-  clerkMiddleware({
-    publishableKey: process.env.CLERK_PUBLISHABLE_KEY,
-    secretKey: process.env.CLERK_SECRET_KEY,
-  }),
-);
+if (authMode === "clerk") {
+  app.use(
+    clerkMiddleware({
+      publishableKey: process.env.CLERK_PUBLISHABLE_KEY,
+      secretKey: process.env.CLERK_SECRET_KEY,
+    }),
+  );
+}
 
 app.use(auditMiddleware);
 

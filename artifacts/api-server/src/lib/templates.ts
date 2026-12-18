@@ -1,4 +1,4 @@
-import type { WorkflowGraph, InsertAgent } from "@workspace/db";
+import { db, agentsTable, workflowsTable, type InsertAgent, type Workflow, type WorkflowGraph } from "@workspace/db";
 
 /**
  * A template is a self-contained workflow + the agents it depends on.
@@ -50,7 +50,13 @@ const SLACK_BOT: WorkflowTemplate = {
         id: "input",
         type: "input",
         position: { x: 80, y: 200 },
-        data: { label: "Thread text" },
+        data: {
+          label: "Thread text",
+          config: {
+            exampleInput:
+              "Maya: can we move the onboarding trial to next sprint?\nLeo: only if staging data access is sorted, still waiting on it\nMaya: ok, I'll ask platform today. Plan doc by Thursday?\nLeo: works for me",
+          },
+        },
       },
       {
         id: "agent-summarize",
@@ -113,7 +119,13 @@ const INBOX_TRIAGE: WorkflowTemplate = {
         id: "input",
         type: "input",
         position: { x: 80, y: 200 },
-        data: { label: "Email body" },
+        data: {
+          label: "Email body",
+          config: {
+            exampleInput:
+              "Hi, could you send the signed copy of the supplier agreement before Friday? Legal needs it to close the file. Thanks, Sam",
+          },
+        },
       },
       {
         id: "agent-triage",
@@ -162,7 +174,7 @@ const WEB_RESEARCH: WorkflowTemplate = {
         id: "input",
         type: "input",
         position: { x: 80, y: 200 },
-        data: { label: "Topic" },
+        data: { label: "Topic", config: { exampleInput: "Heat pumps in cold climates" } },
       },
       {
         id: "tool-search",
@@ -191,8 +203,180 @@ const WEB_RESEARCH: WorkflowTemplate = {
   },
 };
 
-export const TEMPLATES: WorkflowTemplate[] = [SLACK_BOT, INBOX_TRIAGE, WEB_RESEARCH];
+/**
+ * The workflow every new account starts with. An orchestrator delegates to a
+ * search tool and three agents, which makes it the best first run to watch.
+ */
+const RESEARCH_TEAM: WorkflowTemplate = {
+  slug: "research-team",
+  name: "Research brief",
+  category: "Research",
+  tagline: "A lead agent runs a search, a researcher, a writer and a fact checker.",
+  description:
+    "Give it a topic. The research lead sends it to a web search, hands the results to a researcher, passes the notes to a writer and asks a fact checker to review the draft before answering.",
+  agents: [
+    {
+      key: "lead",
+      spec: {
+        name: "Research lead",
+        description: "Plans the work and decides which teammate goes next.",
+        role: "orchestrator",
+        systemPrompt:
+          "You are the research lead. Search first, then ask the researcher for notes, the writer for a one-page brief and the fact checker for a review. Answer with the final brief.",
+        model: "gpt-5-mini",
+        temperature: 0.3,
+      },
+    },
+    {
+      key: "researcher",
+      spec: {
+        name: "Researcher",
+        description: "Turns search results into short, sourced notes.",
+        role: "researcher",
+        systemPrompt:
+          "You are a researcher. Read the search results and list the four most useful findings as bullets, then name one gap in the evidence.",
+        model: "gpt-5-mini",
+        temperature: 0.4,
+      },
+    },
+    {
+      key: "writer",
+      spec: {
+        name: "Writer",
+        description: "Writes a one-page brief from the notes.",
+        role: "writer",
+        systemPrompt:
+          "You write one-page briefs for busy readers. Use the notes you are given, keep it under 150 words and end with what to watch next.",
+        model: "gpt-5-mini",
+        temperature: 0.7,
+      },
+    },
+    {
+      key: "checker",
+      spec: {
+        name: "Fact checker",
+        description: "Checks each claim in the draft against the notes.",
+        role: "checker",
+        systemPrompt:
+          "You are a fact checker. Check each claim in the draft against the notes, count how many are supported and suggest wording for any that are not.",
+        model: "gpt-5-mini",
+        temperature: 0,
+      },
+    },
+  ],
+  graph: {
+    nodes: [
+      {
+        id: "input",
+        type: "input",
+        position: { x: 0, y: 150 },
+        data: { label: "Topic", config: { exampleInput: "Heat pumps in cold climates" } },
+      },
+      {
+        id: "lead",
+        type: "orchestrator",
+        position: { x: 260, y: 150 },
+        data: { label: "Research lead", agentId: "agentKey:lead", maxIterations: 6 },
+      },
+      {
+        id: "search",
+        type: "tool",
+        position: { x: 560, y: -150 },
+        data: { label: "Find sources", tool: "web_search", config: {} },
+      },
+      {
+        id: "researcher",
+        type: "agent",
+        position: { x: 560, y: 40 },
+        data: { label: "Researcher", agentId: "agentKey:researcher" },
+      },
+      {
+        id: "writer",
+        type: "agent",
+        position: { x: 560, y: 250 },
+        data: { label: "Writer", agentId: "agentKey:writer" },
+      },
+      {
+        id: "checker",
+        type: "agent",
+        position: { x: 560, y: 460 },
+        data: { label: "Fact checker", agentId: "agentKey:checker" },
+      },
+      {
+        id: "output",
+        type: "output",
+        position: { x: 860, y: 150 },
+        data: { label: "Finished brief" },
+      },
+    ],
+    edges: [
+      { id: "e-input-lead", source: "input", target: "lead" },
+      { id: "e-lead-search", source: "lead", target: "search" },
+      { id: "e-lead-researcher", source: "lead", target: "researcher" },
+      { id: "e-lead-writer", source: "lead", target: "writer" },
+      { id: "e-lead-checker", source: "lead", target: "checker" },
+      { id: "e-lead-output", source: "lead", target: "output" },
+    ],
+  },
+};
+
+export const SAMPLE_TEMPLATE_SLUG = RESEARCH_TEAM.slug;
+
+export const TEMPLATES: WorkflowTemplate[] = [RESEARCH_TEAM, SLACK_BOT, INBOX_TRIAGE, WEB_RESEARCH];
 
 export function getTemplate(slug: string): WorkflowTemplate | undefined {
   return TEMPLATES.find((t) => t.slug === slug);
+}
+
+export type TemplateSource = {
+  name: string;
+  description: string;
+  agents: Array<{ key: string; spec: WorkflowTemplate["agents"][number]["spec"] }>;
+  graph: WorkflowGraph;
+};
+
+/**
+ * Copies a template into a user's account: one new agent per template agent,
+ * then a workflow whose nodes point at those agents. All or nothing.
+ */
+export async function createWorkflowFromTemplate(userId: string, tmpl: TemplateSource): Promise<Workflow> {
+  return db.transaction(async (tx) => {
+    const agentKeyToId: Record<string, string> = {};
+    for (const a of tmpl.agents) {
+      const [row] = await tx
+        .insert(agentsTable)
+        .values({
+          userId,
+          name: a.spec.name,
+          description: a.spec.description ?? "",
+          role: a.spec.role ?? "worker",
+          systemPrompt: a.spec.systemPrompt ?? "",
+          model: a.spec.model ?? "gpt-5-mini",
+          temperature: a.spec.temperature ?? 1,
+          tools: a.spec.tools ?? [],
+          knowledge: a.spec.knowledge ?? "",
+        })
+        .returning({ id: agentsTable.id });
+      agentKeyToId[a.key] = row.id;
+    }
+
+    const graph: WorkflowGraph = {
+      nodes: tmpl.graph.nodes.map((n) => {
+        const ref = n.data.agentId;
+        if (typeof ref === "string" && ref.startsWith("agentKey:")) {
+          const realId = agentKeyToId[ref.slice("agentKey:".length)];
+          if (!realId) throw new Error(`Template "${tmpl.name}" references unknown agent key: ${ref}`);
+          return { ...n, data: { ...n.data, agentId: realId } };
+        }
+        return n;
+      }),
+      edges: tmpl.graph.edges.map((e) => ({ ...e })),
+    };
+
+    const [created] = await tx
+      .insert(workflowsTable)
+      .values({ userId, name: tmpl.name, description: tmpl.description, graph })
+      .returning();
+    return created;
+  });
 }
