@@ -7,19 +7,19 @@ import { Card } from "@/components/ui/card";
 const STEPS: Array<{ title: string; body: string; href?: string; cta?: string }> = [
   {
     title: "Welcome to AgentForge",
-    body: "Build multi-agent AI workflows visually. Drag nodes, wire them up, and run. No code required — but JSON edit is one tab away.",
+    body: "Build workflows where AI agents pass work to each other. Drop them on a canvas, connect them and press Run.",
   },
   {
-    title: "Start from a template",
-    body: "We ship starter workflows for content, research, and triage. Fork one in a click and tweak it to your taste.",
-    href: "/templates",
-    cta: "Browse templates",
-  },
-  {
-    title: "Or design from scratch",
-    body: "Open the studio, drop an Input → Agent → Output, then hit Run. Press ? in the studio for shortcuts.",
+    title: "Run the sample first",
+    body: "Research brief is already in your workflows. Open it, press Run and watch each agent light up as it works.",
     href: "/workflows",
     cta: "Open workflows",
+  },
+  {
+    title: "Or start from a template",
+    body: "Templates cover thread summaries, inbox triage and web research. Each one copies its agents into your account so you can change them.",
+    href: "/templates",
+    cta: "Browse templates",
   },
 ];
 
@@ -30,6 +30,8 @@ export function OnboardingTour() {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
+    // Shared run pages are for people who were sent a link, not app users.
+    if (window.location.pathname.includes("/r/")) return;
     try {
       if (!localStorage.getItem(STORAGE_KEY)) setOpen(true);
     } catch {
