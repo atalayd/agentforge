@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef, createContext, useContext } from "react";
 import { useLocation, Link } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -16,6 +16,7 @@ import {
   Handle,
   Position,
   ReactFlowProvider,
+  useReactFlow,
 } from "@xyflow/react";
 import { 
   Save, Play, Settings2, BoxSelect, Trash2, ArrowLeft,
@@ -47,6 +48,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { useToast } from "@/hooks/use-toast";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { useServerStatus } from "@/lib/server-status";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { format } from "date-fns";
@@ -92,6 +95,17 @@ interface SlackCredentialOption {
   kind: string;
 }
 
+export type AgentSummary = { name: string; model: string };
+
+/** Lets canvas nodes show the assigned agent's name and model, not its id. */
+export const AgentLookupContext = createContext<Map<string, AgentSummary>>(new Map());
+
+export function agentLookupFrom(
+  agents: ReadonlyArray<{ id: string; name: string; model: string }> | undefined,
+): Map<string, AgentSummary> {
+  return new Map((agents ?? []).map((a) => [a.id, { name: a.name, model: a.model }]));
+}
+
 interface CustomNodeProps {
   icon: React.ReactNode;
   title: string;
@@ -100,6 +114,8 @@ interface CustomNodeProps {
 }
 
 function CustomNode({ icon, title, data, bg }: CustomNodeProps) {
+  const agentLookup = useContext(AgentLookupContext);
+  const agent = data.agentId ? agentLookup.get(data.agentId) : undefined;
   const isRunning = data.status === "running";
   const toolLabel = data.tool ? (TOOL_LABELS[data.tool as ToolKind] ?? data.tool) : null;
   const isDone = data.status === "finished";
@@ -135,8 +151,15 @@ function CustomNode({ icon, title, data, bg }: CustomNodeProps) {
       </div>
       <div className="p-3 text-xs flex flex-col gap-1">
         {data.label && <div className="font-medium">{data.label}</div>}
-        {data.agentId && <div className="text-muted-foreground truncate opacity-70">Agent: {data.agentId.substring(0,8)}...</div>}
-        {toolLabel && <div className="text-muted-foreground truncate opacity-70">Tool: {toolLabel}</div>}
+        {agent && (
+          <div className="text-muted-foreground truncate" title={`Agent: ${agent.name}`}>
+            {agent.name === data.label ? agent.model : `${agent.name} · ${agent.model}`}
+          </div>
+        )}
+        {(title === "Agent" || title === "Orchestrator") && !data.agentId && (
+          <div className="text-amber-600">No agent picked yet</div>
+        )}
+        {toolLabel && <div className="text-muted-foreground truncate">{toolLabel}</div>}
         {(isRunning || (isDone && tokens)) && tokens && (
           <div
             data-testid="canvas-node-token-stream"
@@ -163,7 +186,7 @@ function CustomNode({ icon, title, data, bg }: CustomNodeProps) {
             className="text-[11px] text-purple-600 dark:text-purple-400 truncate"
             title={`Calling child: ${data.routedChildLabel}`}
           >
-            → {data.routedChildLabel}
+            Calling {data.routedChildLabel}
           </div>
         )}
       </div>
@@ -457,7 +480,7 @@ function PublishStatus({
       <span
         data-testid="publish-status"
         className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-500 font-medium"
-        title="Draft has unpublished changes — triggers still use the previous published version"
+        title="The draft has unpublished changes. Triggers still use the last published version."
       >
         v{latestVersion} · draft ahead
       </span>
@@ -476,7 +499,8 @@ function PublishStatus({
 function FlowCanvas({ workflowId }: { workflowId: string }) {
   const [, setLocation] = useLocation();
   const { data: workflow, isLoading } = useGetWorkflow(workflowId);
-  const updateWorkflow = useUpdateWorkflow();
+  // `mutate` keeps its identity across renders; the mutation object does not.
+  const { mutate: saveWorkflow } = useUpdateWorkflow();
   const createRun = useCreateWorkflowRun();
   const publishWorkflow = usePublishWorkflow();
   const { data: agents } = useListAgents();
@@ -493,15 +517,17 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved">("idle");
   const [runDrawerOpen, setRunDrawerOpen] = useState(false);
   const [runInput, setRunInput] = useState("");
-  const [isRunning, setIsRunning] = useState(false);
-  const [liveOutput, setLiveOutput] = useState("");
-  const [liveEvents, setLiveEvents] = useState<RunEvent[]>([]);
+  const isMobile = useIsMobile();
+  const { data: serverStatus } = useServerStatus();
+  const { screenToFlowPosition } = useReactFlow();
+  const agentLookup = useMemo(() => agentLookupFrom(agents), [agents]);
   const validationErrors = validateGraph({ nodes, edges });
 
   const initRef = useRef(false);
   const lastSavedRef = useRef<string>("");
   const inFlightRef = useRef(false);
   const pendingRef = useRef<string | null>(null);
+  const lastSeenRef = useRef<string>("");
   const latestGraphRef = useRef<{ nodes: Node[]; edges: Edge[] }>({ nodes: [], edges: [] });
 
   // Undo/redo: keep a `prevGraphRef` that always holds the *most recent
@@ -578,6 +604,9 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
     toast({ title: "Auto-layout applied", description: "Press Cmd/Ctrl+Z to undo." });
   }, [nodes, edges, setNodes, toast]);
 
+  // `ready` flips in the same render that loads the graph, so the auto-save
+  // effect never compares the empty initial canvas against the saved graph.
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     if (workflow && !initRef.current) {
       initRef.current = true;
@@ -587,7 +616,9 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
         setNodes(ns);
         setEdges(es);
         lastSavedRef.current = normalizeGraph({ nodes: ns, edges: es });
+        prevGraphRef.current = cloneGraph({ nodes: ns, edges: es });
       }
+      setReady(true);
     }
   }, [workflow, setNodes, setEdges]);
 
@@ -664,30 +695,36 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
   // While a save is in flight, newer changes set `pendingRef` and fire after it resolves.
   useEffect(() => {
     latestGraphRef.current = { nodes: nodes as Node[], edges: edges as Edge[] };
-    if (!initRef.current) return;
+    if (!ready) return;
     const graphStr = normalizeGraph({
       nodes: nodes as AgentForgeNode[],
       edges: edges as Edge[],
     });
-    if (graphStr === lastSavedRef.current) return;
-
-    // Push the *previous* committed graph (deep-cloned) into history so undo
-    // walks back step-by-step. Skip when the change came from undo/redo apply
-    // or when this is the very first commit (no prior state to capture).
-    if (skipHistoryRef.current) {
-      skipHistoryRef.current = false;
-    } else if (prevGraphRef.current) {
-      historyRef.current = [
-        ...historyRef.current.slice(-49),
-        cloneGraph(prevGraphRef.current),
-      ];
-      futureRef.current = [];
-      setHistoryTick((t) => t + 1);
+    if (graphStr === lastSavedRef.current) {
+      lastSeenRef.current = graphStr;
+      return;
     }
-    prevGraphRef.current = cloneGraph({
-      nodes: nodes as AgentForgeNode[],
-      edges: edges as Edge[],
-    });
+
+    // React Flow hands us new arrays for measurements and selection too. Only
+    // a real edit to the graph gets a history entry; anything else just keeps
+    // the pending save alive.
+    if (graphStr !== lastSeenRef.current) {
+      lastSeenRef.current = graphStr;
+      if (skipHistoryRef.current) {
+        skipHistoryRef.current = false;
+      } else if (prevGraphRef.current) {
+        historyRef.current = [
+          ...historyRef.current.slice(-49),
+          cloneGraph(prevGraphRef.current),
+        ];
+        futureRef.current = [];
+        setHistoryTick((t) => t + 1);
+      }
+      prevGraphRef.current = cloneGraph({
+        nodes: nodes as AgentForgeNode[],
+        edges: edges as Edge[],
+      });
+    }
 
     setSaveStatus("saving");
 
@@ -698,7 +735,7 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
         edges: es as Edge[],
       });
       inFlightRef.current = true;
-      updateWorkflow.mutate(
+      saveWorkflow(
         {
           id: workflowId,
           data: {
@@ -739,7 +776,7 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
       }
     }, 600);
     return () => clearTimeout(timer);
-  }, [nodes, edges, workflowId, workflow?.name, updateWorkflow, toast]);
+  }, [nodes, edges, ready, workflowId, workflow?.name, saveWorkflow, toast]);
 
   const onDragStart = (event: React.DragEvent, nodeType: string) => {
     event.dataTransfer.setData('application/reactflow', nodeType);
@@ -753,10 +790,9 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
       if (!raw) return;
       const [type, toolKind] = raw.split(":");
 
-      const position = {
-        x: event.clientX - 300, 
-        y: event.clientY - 100, 
-      };
+      // Centre the new card under the cursor, wherever the canvas is panned.
+      const drop = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+      const position = { x: drop.x - 90, y: drop.y - 30 };
 
       const baseLabel = type === "tool" && toolKind
         ? (TOOL_LABELS[toolKind as ToolKind] ?? toolKind)
@@ -777,7 +813,7 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
 
       setNodes((nds) => nds.concat(newNode));
     },
-    [setNodes]
+    [setNodes, screenToFlowPosition]
   );
 
   const onDragOver = useCallback((event: React.DragEvent) => {
@@ -803,145 +839,36 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
     }
   };
 
+  const openRunDialog = () => {
+    // Start from the input node's example so the first run is one click.
+    const inputNode = nodes.find((n) => n.type === "input");
+    const example = inputNode?.data?.config?.exampleInput;
+    if (!runInput.trim() && typeof example === "string") setRunInput(example);
+    setRunDrawerOpen(true);
+  };
+
   const startRun = () => {
     if (!runInput.trim()) return;
     if (validationErrors.length > 0) {
       toast({
-        title: "Workflow isn't runnable yet",
+        title: "This workflow can't run yet",
         description: validationErrors[0].message,
         variant: "destructive",
       });
       return;
     }
-    setIsRunning(true);
-    setLiveOutput("");
-    setLiveEvents([]);
-
-    // reset node + edge visual states (including token streaming + orchestrator-only state)
-    setNodes((nds) => nds.map(n => ({
-      ...n,
-      data: {
-        ...n.data,
-        status: "idle",
-        tokens: "",
-        tokenCount: 0,
-        iteration: undefined,
-        routedChildLabel: undefined,
-      },
-    })));
-    setEdges((eds) => eds.map(e => ({ ...e, animated: false, style: undefined, className: undefined })));
-
     createRun.mutate(
       { id: workflowId, data: { input: runInput } },
       {
         onSuccess: (run) => {
-          const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
-          const url = `${basePath}/api/runs/${run.id}/stream`;
-          const es = new EventSource(url, { withCredentials: true });
-
-          const animateIncoming = (nodeId: string, on: boolean) => {
-            setEdges((eds) => eds.map(e =>
-              e.target === nodeId
-                ? {
-                    ...e,
-                    animated: on,
-                    className: on ? "af-edge-active" : "af-edge-done",
-                  }
-                : e
-            ));
-          };
-          const animateOutgoing = (nodeId: string, on: boolean) => {
-            setEdges((eds) => eds.map(e =>
-              e.source === nodeId
-                ? {
-                    ...e,
-                    animated: on,
-                    className: on ? "af-edge-active" : "af-edge-done",
-                  }
-                : e
-            ));
-          };
-
-          es.onmessage = (e) => {
-            const ev = JSON.parse(e.data) as RunEvent;
-            setLiveEvents(prev => [...prev, ev]);
-
-            const nodeId = ev.nodeId ?? undefined;
-            if (ev.type === "orchestrator.iteration" && nodeId) {
-              const cur = Number(ev.data?.iteration ?? 0);
-              const max = Number(ev.data?.maxIterations ?? 0);
-              setNodes((nds) => nds.map(n => n.id === nodeId
-                ? { ...n, data: { ...n.data, iteration: { current: cur, max }, routedChildLabel: undefined } }
-                : n));
-              return;
-            }
-            if (ev.type === "orchestrator.routed" && nodeId) {
-              const childLabel = String(ev.data?.toChildLabel ?? "");
-              const childId = ev.data?.toChildId ? String(ev.data.toChildId) : undefined;
-              setNodes((nds) => nds.map(n => n.id === nodeId
-                ? { ...n, data: { ...n.data, routedChildLabel: childLabel } }
-                : n));
-              // Clear any prior orchestrator->child highlight before setting the
-              // new active child edge, so only the most recent routing pops.
-              setEdges((eds) => eds.map(edge => {
-                if (edge.source !== nodeId) return edge;
-                if (childId && edge.target === childId) {
-                  return { ...edge, animated: true, style: { stroke: "#a855f7", strokeWidth: 2.5 } };
-                }
-                return { ...edge, animated: false, style: undefined };
-              }));
-              return;
-            }
-            if (ev.type === "run.finished") {
-              setLiveOutput((ev.data?.output as string | undefined) || "Run completed.");
-              setIsRunning(false);
-              setEdges((eds) => eds.map(edge => ({ ...edge, animated: false, className: "af-edge-done" })));
-              es.close();
-            } else if (ev.type === "run.failed") {
-              setLiveOutput(`Failed: ${ev.data?.error ?? ""}`);
-              setIsRunning(false);
-              setEdges((eds) => eds.map(edge => ({
-                ...edge,
-                animated: false,
-                className: edge.className === "af-edge-active" ? undefined : edge.className,
-              })));
-              es.close();
-            } else if (ev.type === "node.started" && nodeId) {
-              setNodes((nds) => nds.map(n => n.id === nodeId ? { ...n, data: { ...n.data, status: "running", tokens: "", tokenCount: 0 } } : n));
-              animateIncoming(nodeId, true);
-            } else if (ev.type === "node.finished" && nodeId) {
-              setNodes((nds) => nds.map(n => n.id === nodeId ? { ...n, data: { ...n.data, status: "finished" } } : n));
-              animateIncoming(nodeId, false);
-              animateOutgoing(nodeId, true);
-            } else if (ev.type === "node.error" && nodeId) {
-              setNodes((nds) => nds.map(n => n.id === nodeId ? { ...n, data: { ...n.data, status: "error" } } : n));
-              animateIncoming(nodeId, false);
-            } else if (ev.type === "token" && nodeId) {
-              const delta = (ev.data?.delta as string | undefined) ?? "";
-              if (delta) {
-                setNodes((nds) => nds.map(n => {
-                  if (n.id !== nodeId) return n;
-                  const prev = (n.data.tokens as string | undefined) ?? "";
-                  const next = (prev + delta).slice(-400);
-                  const count = ((n.data.tokenCount as number | undefined) ?? 0) + 1;
-                  return { ...n, data: { ...n.data, tokens: next, tokenCount: count } };
-                }));
-              }
-            }
-          };
-
-          es.onerror = () => {
-            setIsRunning(false);
-            setEdges((eds) => eds.map(edge => ({ ...edge, animated: false })));
-            es.close();
-          };
+          setRunDrawerOpen(false);
+          setLocation(`/workflows/${workflowId}/runs/${run.id}`);
         },
         onError: (err: unknown) => {
-          setIsRunning(false);
-          const errObj = err as { response?: { data?: { details?: { message?: string }[]; error?: string } } } | undefined;
-          const detail = errObj?.response?.data?.details?.[0]?.message
-            ?? errObj?.response?.data?.error
-            ?? "Failed to start run";
+          const errObj = err as { data?: { details?: { message?: string }[]; error?: string } } | undefined;
+          const detail = errObj?.data?.details?.[0]?.message
+            ?? errObj?.data?.error
+            ?? "The server would not start this run.";
           toast({ title: "Run rejected", description: detail, variant: "destructive" });
         }
       }
@@ -952,16 +879,17 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
   if (!workflow) return <div className="p-8">Workflow not found.</div>;
 
   return (
+    <AgentLookupContext.Provider value={agentLookup}>
     <div className="flex flex-col h-full overflow-hidden bg-background">
-      <div className="h-14 border-b flex items-center justify-between px-4 shrink-0 bg-card z-10 relative">
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" onClick={() => setLocation("/workflows")}>
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
-          <div className="flex items-center gap-3">
-            <h1 className="font-bold text-lg">{workflow.name}</h1>
-            {saveStatus === "saving" && <span className="text-xs text-muted-foreground animate-pulse">Saving...</span>}
-            {saveStatus === "saved" && <span className="text-xs text-emerald-500">Saved</span>}
+      <div className="border-b bg-card z-10 relative shrink-0 px-2 md:px-4 py-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Button variant="ghost" size="icon" onClick={() => setLocation("/workflows")} aria-label="Back to workflows">
+          <ArrowLeft className="h-4 w-4" />
+        </Button>
+        <div className="flex items-center gap-2 min-w-0 flex-1 lg:flex-none">
+          <h1 className="font-bold text-base md:text-lg truncate">{workflow.name}</h1>
+          {saveStatus === "saving" && <span className="text-xs text-muted-foreground animate-pulse">Saving...</span>}
+          {saveStatus === "saved" && <span className="text-xs text-emerald-600">Saved</span>}
+          <span className="hidden sm:inline-flex">
             <PublishStatus
               publishedVersionId={workflow.publishedVersionId ?? null}
               latestVersion={versions?.[0]?.version ?? null}
@@ -971,37 +899,27 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
                   : false
               }
             />
-          </div>
+          </span>
         </div>
-        
-        <div className="flex items-center gap-4">
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="w-[500px]">
-            <TabsList className="grid w-full grid-cols-5">
-              <TabsTrigger value="canvas">Canvas</TabsTrigger>
-              <TabsTrigger value="json">JSON</TabsTrigger>
-              <TabsTrigger value="runs">Runs</TabsTrigger>
-              <TabsTrigger value="triggers" data-testid="tab-triggers">Triggers</TabsTrigger>
-              <TabsTrigger value="versions" data-testid="tab-versions">Versions</TabsTrigger>
-            </TabsList>
-          </Tabs>
 
-          {validationErrors.length > 0 && (
-            <div
-              data-testid="graph-validation-warning"
-              className="hidden md:flex items-center gap-2 text-xs text-amber-500 bg-amber-500/10 border border-amber-500/30 px-3 py-1.5 rounded-md max-w-[280px]"
-              title={validationErrors.map((e) => e.message).join("\n")}
-            >
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{validationErrors[0].message}</span>
-            </div>
-          )}
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="order-last w-full lg:order-none lg:w-auto lg:ml-auto">
+          <TabsList className="grid w-full grid-cols-5 lg:w-[440px]">
+            <TabsTrigger value="canvas" className="text-xs sm:text-sm px-1">Canvas</TabsTrigger>
+            <TabsTrigger value="json" className="text-xs sm:text-sm px-1">JSON</TabsTrigger>
+            <TabsTrigger value="runs" className="text-xs sm:text-sm px-1">Runs</TabsTrigger>
+            <TabsTrigger value="triggers" className="text-xs sm:text-sm px-1" data-testid="tab-triggers">Triggers</TabsTrigger>
+            <TabsTrigger value="versions" className="text-xs sm:text-sm px-1" data-testid="tab-versions">Versions</TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        <div className="flex items-center gap-2">
           <Button
             data-testid="button-publish"
             variant="outline"
             onClick={() => {
               if (validationErrors.length > 0) return;
               if (saveStatus === "saving") {
-                toast({ title: "Saving in progress", description: "Try publishing again in a moment." });
+                toast({ title: "Still saving", description: "Try publishing again in a moment." });
                 return;
               }
               publishWorkflow.mutate(
@@ -1010,7 +928,7 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
                   onSuccess: (version) => {
                     toast({
                       title: `Published v${version.version}`,
-                      description: "Triggers will use this snapshot until you re-publish.",
+                      description: "Triggers use this snapshot until you publish again.",
                     });
                     queryClient.invalidateQueries({ queryKey: getListWorkflowVersionsQueryKey(workflowId) });
                     queryClient.invalidateQueries({ queryKey: getGetWorkflowQueryKey(workflowId) });
@@ -1022,15 +940,17 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
               );
             }}
             disabled={validationErrors.length > 0 || publishWorkflow.isPending}
-            className="gap-2"
+            className="gap-2 hidden sm:inline-flex"
           >
             <Rocket className="h-4 w-4" />
             {publishWorkflow.isPending ? "Publishing..." : "Publish"}
           </Button>
           <Button
-            onClick={() => setRunDrawerOpen(true)}
+            onClick={openRunDialog}
             disabled={validationErrors.length > 0}
-            className="gap-2 bg-emerald-500 hover:bg-emerald-600 text-white disabled:bg-zinc-700 disabled:cursor-not-allowed"
+            title={validationErrors[0]?.message}
+            data-testid="button-run"
+            className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white disabled:bg-zinc-400 disabled:cursor-not-allowed"
           >
             <Play className="h-4 w-4" />
             Run
@@ -1042,7 +962,7 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
         {activeTab === "canvas" && (
           <>
             {/* Sidebar Palette */}
-            <div className="w-64 border-r bg-muted/20 flex flex-col p-4 gap-4 shrink-0 z-10 overflow-y-auto">
+            <div className="hidden md:flex w-60 border-r bg-muted/20 flex-col p-4 gap-4 shrink-0 z-10 overflow-y-auto">
               <div>
                 <h3 className="font-semibold text-sm uppercase tracking-wider text-muted-foreground mb-2">Flow</h3>
                 <div className="grid gap-2">
@@ -1092,23 +1012,57 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
                 onNodesChange={onNodesChange}
                 onEdgesChange={onEdgesChange}
                 onConnect={onConnect}
-                onNodeClick={handleNodeClick}
+                onNodeClick={isMobile ? undefined : handleNodeClick}
                 nodeTypes={nodeTypes}
+                nodesDraggable={!isMobile}
+                nodesConnectable={!isMobile}
+                deleteKeyCode={isMobile ? null : undefined}
                 fitView
+                fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
+                minZoom={0.2}
+                proOptions={{ hideAttribution: true }}
                 className="bg-zinc-50 dark:bg-zinc-950"
               >
                 <Background color="#ccc" gap={16} />
-                <Controls />
-                <MiniMap
-                  pannable
-                  zoomable
-                  className="!bg-card border rounded-md"
-                  data-testid="minimap"
-                />
+                <Controls showInteractive={!isMobile} />
+                {!isMobile && (
+                  <MiniMap
+                    pannable
+                    zoomable
+                    className="!bg-card border rounded-md"
+                    data-testid="minimap"
+                  />
+                )}
               </ReactFlow>
+              {validationErrors.length > 0 && nodes.length > 0 && (
+                <div
+                  data-testid="graph-validation-warning"
+                  className="absolute top-3 left-3 z-20 flex items-center gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-300 px-3 py-1.5 rounded-md shadow-sm max-w-[min(420px,calc(100%-24px))]"
+                  title={validationErrors.map((e) => e.message).join("\n")}
+                >
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{validationErrors[0].message}</span>
+                </div>
+              )}
+              {nodes.length === 0 && (
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none p-6">
+                  <div className="text-center text-sm text-muted-foreground max-w-xs">
+                    <div className="font-medium text-foreground mb-1">Empty canvas</div>
+                    Drag an Input, an Agent and an Output from the left, then connect them by dragging from one dot to the next.
+                  </div>
+                </div>
+              )}
+              {isMobile && (
+                <div
+                  className="absolute inset-x-3 bottom-3 z-20 rounded-lg border bg-card/95 backdrop-blur px-3 py-2 text-xs text-muted-foreground shadow-sm"
+                  data-testid="mobile-canvas-note"
+                >
+                  Editing the canvas needs a wider screen. You can look around and run the workflow from here.
+                </div>
+              )}
               {/* Floating toolbar: undo / redo / auto-layout. Sits inside the
                   canvas area so it stays out of the inspector when it opens. */}
-              <div className="absolute top-3 right-3 z-20 flex gap-1 bg-card border rounded-md shadow-sm p-1">
+              <div className="absolute top-3 right-3 z-20 hidden md:flex gap-1 bg-card border rounded-md shadow-sm p-1">
                 <Button
                   variant="ghost"
                   size="icon"
@@ -1147,7 +1101,7 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
             </div>
 
             {/* Inspector */}
-            {selectedNode && (
+            {selectedNode && !isMobile && (
               <div className="w-80 border-l bg-card flex flex-col shrink-0 z-10 h-full overflow-y-auto shadow-xl">
                 <div className="p-4 border-b flex items-center justify-between sticky top-0 bg-card z-20">
                   <h3 className="font-bold">Inspector</h3>
@@ -1299,82 +1253,42 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
       </div>
 
       <Sheet open={runDrawerOpen} onOpenChange={setRunDrawerOpen}>
-        <SheetContent className="w-[500px] sm:max-w-[500px] overflow-y-auto flex flex-col">
-          <SheetHeader className="shrink-0">
-            <SheetTitle>Run Workflow</SheetTitle>
-            <SheetDescription>Provide initial input to start the execution.</SheetDescription>
+        <SheetContent className="w-full sm:max-w-[460px] flex flex-col">
+          <SheetHeader>
+            <SheetTitle>Run this workflow</SheetTitle>
+            <SheetDescription>
+              Give it something to work on. The next screen shows each step as it happens.
+            </SheetDescription>
           </SheetHeader>
-          <div className="py-6 flex flex-col gap-6 flex-1">
-            <div className="space-y-2 shrink-0">
-              <Label>Input Payload</Label>
-              <Textarea 
-                value={runInput} 
-                onChange={e => setRunInput(e.target.value)} 
-                placeholder="Enter prompt or JSON input..." 
-                className="min-h-[150px] font-mono"
-              />
-              <Button onClick={startRun} disabled={!runInput.trim() || isRunning} className="w-full mt-2">
-                {isRunning ? "Running..." : "Start Execution"}
-              </Button>
-            </div>
-            
-            <div className="flex-1 flex flex-col min-h-[300px] border rounded-xl overflow-hidden bg-zinc-950">
-              <div className="bg-zinc-900 px-4 py-2 border-b border-zinc-800 text-xs font-mono text-zinc-400">
-                Live Output
-              </div>
-              <div className="p-4 overflow-auto flex-1 font-mono text-sm text-zinc-300 space-y-3">
-                {liveOutput && (
-                  <div
-                    data-testid="run-final-output"
-                    className="rounded-lg border border-emerald-500/40 bg-emerald-500/5 p-3 text-zinc-100 whitespace-pre-wrap"
-                  >
-                    <div className="text-[10px] uppercase tracking-wider text-emerald-400 mb-1">
-                      Final Output
-                    </div>
-                    {liveOutput}
-                  </div>
-                )}
-                {!liveOutput && (
-                  <div className="text-zinc-500">
-                    {isRunning ? "Waiting for output..." : "Ready."}
-                  </div>
-                )}
-                <div className="space-y-1">
-                  {liveEvents.map((ev, i) => {
-                    if (ev.type === "orchestrator.routed") {
-                      return (
-                        <div
-                          key={i}
-                          data-testid="live-event-routed"
-                          className="text-xs text-purple-300"
-                        >
-                          ↳ orchestrator → <span className="font-semibold">{String(ev.data?.toChildLabel ?? "")}</span>
-                        </div>
-                      );
-                    }
-                    if (ev.type === "orchestrator.iteration") {
-                      return (
-                        <div key={i} className="text-xs text-purple-400/80">
-                          • iteration {String(ev.data?.iteration ?? "?")}/{String(ev.data?.maxIterations ?? "?")}
-                        </div>
-                      );
-                    }
-                    return (
-                      <div key={i} className="text-xs text-zinc-500">
-                        [{ev.type}] {ev.nodeId ? ev.nodeId : ""}
-                        {ev.type === "token" && ev.data?.delta ? (
-                          <span className="text-zinc-300"> {String(ev.data.delta)}</span>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
+          <div className="py-4 space-y-3">
+            <Label htmlFor="run-input">Input</Label>
+            <Textarea
+              id="run-input"
+              data-testid="run-input"
+              value={runInput}
+              onChange={(e) => setRunInput(e.target.value)}
+              placeholder="A topic, a question, an email to sort..."
+              className="min-h-[140px]"
+            />
+            {serverStatus?.demo && (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+                Demo mode: no OpenAI key is set, so the agents answer with sample text. Everything else runs for real.
+              </p>
+            )}
+            <Button
+              onClick={startRun}
+              disabled={!runInput.trim() || createRun.isPending}
+              className="w-full gap-2"
+              data-testid="start-run-button"
+            >
+              <Play className="h-4 w-4" />
+              {createRun.isPending ? "Starting..." : "Start run"}
+            </Button>
           </div>
         </SheetContent>
       </Sheet>
     </div>
+    </AgentLookupContext.Provider>
   );
 }
 
