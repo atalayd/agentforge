@@ -243,7 +243,9 @@ export default function AgentStudio({ params }: { params: { id: string } }) {
                       render={({ field }) => (
                         <FormItem>
                           <FormLabel>Model</FormLabel>
-                          <Select onValueChange={field.onChange} value={field.value}>
+                          {/* Radix's hidden native select reports "" when form.reset swaps the
+                              value after mount; taking it would blank the model. */}
+                          <Select onValueChange={(v) => v && field.onChange(v)} value={field.value}>
                             <FormControl>
                               <SelectTrigger>
                                 <SelectValue />

@@ -138,12 +138,12 @@ export default function PublicRun({ params }: { params: { token: string } }) {
       className="min-h-screen bg-background flex flex-col"
       data-testid="public-run-page"
     >
-      <header className="h-14 border-b flex items-center justify-between px-6 bg-card">
+      <header className="h-14 border-b flex items-center justify-between px-4 sm:px-6 bg-card">
         <div className="flex items-center gap-3">
           <Sparkles className="h-5 w-5 text-orange-500" />
           <span className="font-bold">AgentForge</span>
-          <span className="text-muted-foreground">·</span>
-          <span className="text-sm text-muted-foreground">Shared run</span>
+          <span className="text-muted-foreground hidden sm:inline">·</span>
+          <span className="text-sm text-muted-foreground hidden sm:inline">Shared run</span>
         </div>
         <Button size="sm" asChild>
           <a
@@ -192,7 +192,7 @@ export default function PublicRun({ params }: { params: { token: string } }) {
               edges={canvasState.edges}
               nodeTypes={nodeTypes}
               fitView
-              fitViewOptions={{ padding: 0.2 }}
+              fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
               nodesDraggable={false}
               nodesConnectable={false}
               elementsSelectable={false}

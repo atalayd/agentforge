@@ -78,12 +78,12 @@ export default function RunsList() {
   const hasFilters = status !== "all" || triggeredBy !== "all" || workflowId !== "all" || since || until;
 
   return (
-    <div className="flex-1 overflow-auto p-8">
+    <div className="flex-1 overflow-auto p-4 md:p-8">
       <div className="flex flex-col gap-6 max-w-5xl mx-auto">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">Executions</h1>
-            <p className="text-muted-foreground mt-1">History of all workflow runs.</p>
+            <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Runs</h1>
+            <p className="text-muted-foreground mt-1">Every run of every workflow, newest first.</p>
           </div>
           <Button variant="outline" onClick={handleExport} className="gap-2" data-testid="export-csv">
             <Download className="h-4 w-4" /> Export CSV
@@ -197,7 +197,7 @@ export default function RunsList() {
                     </div>
                     <div className="text-sm text-muted-foreground flex items-center gap-2 flex-wrap">
                       <TerminalSquare className="h-3.5 w-3.5" />
-                      Workflow {run.workflowId.slice(0, 8)} •{" "}
+                      {workflows?.find((w) => w.id === run.workflowId)?.name ?? `Workflow ${run.workflowId.slice(0, 8)}`} ·{" "}
                       {format(new Date(run.createdAt), "MMM d, yyyy h:mm a")}
                       {(run.costUsd != null || run.outputTokens != null) && (
                         <span className="inline-flex items-center gap-1 text-xs font-mono bg-muted px-2 py-0.5 rounded-full">

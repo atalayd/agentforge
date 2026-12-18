@@ -269,7 +269,7 @@ function UserEditDialog({
               data-testid="edit-user-expiry"
               type="number"
               min={0}
-              placeholder={user.proExpiresAt ? `Currently expires ${format(new Date(user.proExpiresAt), "MMM d")}` : "e.g. 30 — leave blank to keep, 0 to clear"}
+              placeholder={user.proExpiresAt ? `Currently expires ${format(new Date(user.proExpiresAt), "MMM d")}` : "Days, e.g. 30. Blank keeps it, 0 clears it"}
               value={expiryDays}
               onChange={(e) => setExpiryDays(e.target.value)}
             />
@@ -744,10 +744,10 @@ export default function AdminPage() {
           </Badge>
         </div>
       </div>
-      <div className="flex-1 overflow-auto p-6">
+      <div className="flex-1 overflow-auto p-4 md:p-6">
         <div className="max-w-6xl mx-auto">
           <Tabs defaultValue={tab} className="w-full">
-            <TabsList className="mb-4">
+            <TabsList className="mb-4 max-w-full overflow-x-auto justify-start">
               <TabsTrigger value="stats" data-testid="tab-stats"><BarChart3 className="h-4 w-4 mr-1" /> Stats</TabsTrigger>
               <TabsTrigger value="users" data-testid="tab-users"><UsersIcon className="h-4 w-4 mr-1" /> Users</TabsTrigger>
               <TabsTrigger value="invites" data-testid="tab-invites"><Gift className="h-4 w-4 mr-1" /> Promo codes</TabsTrigger>

@@ -91,12 +91,12 @@ export default function Dashboard() {
   })();
 
   return (
-    <div className="flex-1 overflow-auto p-8">
+    <div className="flex-1 overflow-auto p-4 md:p-8">
       <div className="flex flex-col gap-8 max-w-6xl mx-auto">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">Dashboard</h1>
-            <p className="text-muted-foreground mt-1">Overview of your AgentForge studio.</p>
+            <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Dashboard</h1>
+            <p className="text-muted-foreground mt-1">Your workflows, agents and recent runs.</p>
           </div>
           <div className="flex items-center gap-3">
             <Link href="/agents/new">
@@ -122,7 +122,7 @@ export default function Dashboard() {
           <div className="grid gap-6 md:grid-cols-3">
             <Card>
               <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Total Workflows</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">Workflows</CardTitle>
                 <GitMerge className="h-4 w-4 text-primary" />
               </CardHeader>
               <CardContent>
@@ -131,7 +131,7 @@ export default function Dashboard() {
             </Card>
             <Card>
               <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Custom Agents</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">Agents</CardTitle>
                 <Users className="h-4 w-4 text-primary" />
               </CardHeader>
               <CardContent>
@@ -140,7 +140,7 @@ export default function Dashboard() {
             </Card>
             <Card>
               <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Total Executions</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">Runs</CardTitle>
                 <Activity className="h-4 w-4 text-primary" />
               </CardHeader>
               <CardContent>
@@ -196,7 +196,7 @@ export default function Dashboard() {
         </div>
 
         <div>
-          <h2 className="text-xl font-bold tracking-tight mb-4">Recent Executions</h2>
+          <h2 className="text-xl font-bold tracking-tight mb-4">Recent runs</h2>
           <Card>
             <div className="divide-y divide-border">
               {isLoading ? (

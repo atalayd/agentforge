@@ -140,7 +140,7 @@ export default function TemplatesPage() {
         <div>
           <h1 className="font-bold text-lg">Templates</h1>
           <p className="text-xs text-muted-foreground -mt-0.5">
-            One-click starter workflows. Forks into your account — yours to edit, run, and share.
+            Starter workflows. Using one copies it and its agents into your account to edit and run.
           </p>
         </div>
       </div>

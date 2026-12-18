@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Plus, Trash2, KeyRound, MessageSquare, Github, Sparkles, Gift, Copy, Check } from "lucide-react";
 import { useGetMe } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { authMode } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -59,7 +60,7 @@ const KIND_META: Record<
     icon: MessageSquare,
     placeholder: "https://hooks.slack.com/services/T.../B.../...",
     helper:
-      "Create one at api.slack.com → Your Apps → Incoming Webhooks. Paste the full URL — we encrypt at rest with AES-256-GCM.",
+      "Create one at api.slack.com → Your Apps → Incoming Webhooks. Paste the full URL. It is stored encrypted with AES-256-GCM.",
   },
   openai_api_key: {
     label: "OpenAI API Key",
@@ -185,7 +186,7 @@ function InvitesSection() {
       setCopiedCode(code);
       setTimeout(() => setCopiedCode((c) => (c === code ? null : c)), 1500);
     } catch {
-      toast({ title: "Copy failed — select the URL manually", variant: "destructive" });
+      toast({ title: "Copy failed. Select the URL and copy it by hand.", variant: "destructive" });
     }
   };
 
@@ -204,7 +205,7 @@ function InvitesSection() {
           </div>
           <p className="text-xs text-muted-foreground mt-1">
             Generate a code and share the link. Anyone who signs up with it gets
-            free Pro access — no credit card.
+            Pro access for free.
           </p>
         </div>
       </div>
@@ -373,10 +374,10 @@ export default function SettingsPage() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="h-14 border-b flex items-center justify-between px-6 shrink-0 bg-card">
-        <div>
+      <div className="min-h-14 py-2 border-b flex items-center justify-between gap-3 px-4 md:px-6 shrink-0 bg-card">
+        <div className="min-w-0">
           <h1 className="font-bold text-lg">Settings</h1>
-          <p className="text-xs text-muted-foreground -mt-0.5">
+          <p className="text-xs text-muted-foreground -mt-0.5 hidden sm:block">
             Credentials are encrypted at rest. Secrets are never returned by the API once saved.
           </p>
         </div>
@@ -450,7 +451,8 @@ export default function SettingsPage() {
 
       <div className="flex-1 overflow-auto p-6">
         <div className="max-w-3xl mx-auto">
-          <InvitesSection />
+          {/* Invite codes only make sense with real sign-in; a local install has one user. */}
+          {authMode === "clerk" && <InvitesSection />}
           {loading ? (
             <p className="text-sm text-muted-foreground">Loading...</p>
           ) : creds.length === 0 ? (
@@ -479,7 +481,7 @@ export default function SettingsPage() {
                       <Icon className="h-5 w-5 text-muted-foreground" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="font-medium truncate">{c.name}</span>
                         <Badge variant="outline" className="text-xs">
                           {KIND_META[c.kind]?.label ?? c.kind}

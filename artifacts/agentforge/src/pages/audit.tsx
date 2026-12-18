@@ -55,7 +55,7 @@ export default function AuditPage() {
 
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="max-w-5xl mx-auto p-8 space-y-6">
+      <div className="max-w-5xl mx-auto p-4 md:p-8 space-y-6">
         <header className="flex items-start gap-3">
           <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
             <ScrollText className="h-5 w-5 text-primary" />
@@ -63,7 +63,7 @@ export default function AuditPage() {
           <div>
             <h1 className="text-2xl font-bold">Activity log</h1>
             <p className="text-sm text-muted-foreground">
-              Every change you've made — workflows, agents, credentials, runs. Append-only, scoped to your account.
+              Every change to your workflows, agents, credentials and runs. Entries are never edited or removed.
             </p>
           </div>
         </header>
