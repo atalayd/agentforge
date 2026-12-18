@@ -210,3 +210,14 @@
   stroke: #10b981 !important;
   stroke-width: 2 !important;
 }
+
+/* React Flow styles its built-in "input" and "output" node types as boxes,
+   which drew a second border around our own node cards. */
+.react-flow__node-input,
+.react-flow__node-output {
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}

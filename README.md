@@ -1,35 +1,38 @@
 # AgentForge
 
-AgentForge is a visual editor for AI agent workflows. You connect agents and tools on a canvas, run the graph, and watch each node's output stream in.
+Build a team of AI agents by drawing it.
 
-Every run is saved as a list of events. That makes it possible to replay a run on the canvas, compare two runs node by node, or fork one and try again after changing a prompt.
+You create agents, give each one a job, and connect them on a canvas. An orchestrator acts as the manager: it reads the request, decides which agent or tool to use next, and puts the answer together.
 
-## Features
+![AgentForge editor with an orchestrator connected to three agents and a search tool](docs/editor.png)
 
-- A React Flow canvas with a JSON and YAML editor for the same graph, plus saved versions you can compare.
-- Agents with their own prompt, model, temperature and reference text.
-- Orchestrator nodes that choose which connected agent to call next, with a limit on the number of rounds.
-- Tool nodes for HTTP requests, DuckDuckGo search, JSON transforms and Slack messages.
-- Runs started by hand, by webhook or on a cron schedule.
-- Token and cost totals on each run, and read-only share links.
-- An encrypted credentials store, an audit log, and an admin page for users and invite codes.
-- A mock mode that returns fixed responses, so you can run workflows without an OpenAI key.
+*Sample workflow: a research lead hands work to a researcher, a search tool, a writer and a fact checker.*
 
 ## How it works
 
-The server validates the graph, sorts it topologically, and runs the nodes in order. Each step writes an event to Postgres and sends it to the browser over server-sent events. Replay, comparison and sharing all read from that same event log.
+1. Create agents. Each has its own instructions, model and reference text.
+2. Drag them onto the canvas and connect them to an orchestrator or to each other.
+3. Press Run and watch each step stream in.
+4. Open a past run to replay it, compare it with another, or change something and try again.
 
-Orchestrators pass their connected agents to the model as callable functions. The model picks one, reads the answer, and either calls another or finishes.
+## The pieces
 
-The API is described in `lib/api-spec/openapi.yaml`. Orval generates the React Query hooks and Zod schemas from it, so the client and server share one definition.
-
-| Path | Contents |
+| Piece | What it does |
 | --- | --- |
-| `artifacts/agentforge` | React frontend |
-| `artifacts/api-server` | Express API, workflow executor, scheduler |
-| `lib/db` | Drizzle schema |
-| `lib/api-spec`, `lib/api-zod`, `lib/api-client-react` | API description and generated code |
-| `lib/integrations-openai-ai-server` | OpenAI client |
+| Agent | Does one job, such as researching or writing |
+| Orchestrator | Chooses which connected agent or tool to use next |
+| Tool | Searches the web, calls an API, reshapes JSON or posts to Slack |
+| Trigger | Starts a workflow from a webhook or on a schedule |
+
+## Example workflows
+
+Three templates are included:
+
+- Slack summary: turns a long thread into three bullets and posts them to a channel.
+- Inbox triage: labels an email as urgent, waiting on information, FYI or archive.
+- Web research: searches a topic and writes a short brief with sources.
+
+You can also track tokens and cost per run, share a run with a read-only link, and store API credentials encrypted.
 
 ## Run it
 
@@ -37,26 +40,18 @@ You need Node 22.9 or later, pnpm, a Postgres database and a free Clerk applicat
 
 ```sh
 pnpm install
-cp .env.example .env                           # add DATABASE_URL and your Clerk keys
-pnpm --filter @workspace/db push               # create the tables
-pnpm --filter @workspace/api-server dev        # API on port 8080
-pnpm --filter @workspace/agentforge dev        # app at http://localhost:5173
+cp .env.example .env                       # add DATABASE_URL and your Clerk keys
+pnpm --filter @workspace/db push           # create the tables
+pnpm --filter @workspace/api-server dev    # API on port 8080
+pnpm --filter @workspace/agentforge dev    # app at http://localhost:5173
 ```
 
-The example file turns mock mode on. To use real models, set `AI_INTEGRATIONS_OPENAI_API_KEY` and remove `AGENTFORGE_MOCK_AI`.
+It starts in mock mode, which returns canned answers so you can try it without an OpenAI key. For real answers, set `AI_INTEGRATIONS_OPENAI_API_KEY` and remove `AGENTFORGE_MOCK_AI`.
 
-```sh
-pnpm typecheck
-pnpm build
-```
+## Good to know
 
-## Limitations
+- There are no automated tests yet.
+- Steps run one at a time, even on branches that could run in parallel.
+- The HTTP tool checks for private addresses by hostname only, so it needs stronger checks before you open it to strangers.
 
-- There are no automated tests yet. The graph validator and the executor should get them first.
-- Nodes run one at a time, including branches that could run in parallel.
-- Cron jobs live in the API process, so running more than one instance would fire them more than once.
-- The HTTP tool blocks private addresses by hostname only. Before exposing it to untrusted users, it should also check the resolved IP and any redirects.
-
-## Stack
-
-React 19, Vite, React Flow, Tailwind CSS, Express 5, Drizzle, Postgres, Clerk, OpenAI, TypeScript
+Built with React, TypeScript, React Flow, Express, Postgres, Drizzle and the OpenAI API. The frontend is in `artifacts/agentforge` and the API in `artifacts/api-server`.
