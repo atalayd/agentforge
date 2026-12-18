@@ -1,0 +1,87 @@
+import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { migrateDatabase } from "@workspace/db";
+import { setDemoDelayScale } from "../lib/ai";
+import app from "../app";
+import { waitForRunEnd } from "./helpers";
+
+let server: Server;
+let base = "";
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<{ status: number; json: T }> {
+  const res = await fetch(`${base}/api${path}`, {
+    method,
+    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  return { status: res.status, json: (text ? JSON.parse(text) : null) as T };
+}
+
+type Run = { id: string; status: string; input: string; forkedFromRunId?: string | null };
+type DiffNode = { nodeId: string; label: string; changed: boolean; a: { status: string }; b: { status: string } };
+
+beforeAll(async () => {
+  setDemoDelayScale(0);
+  await migrateDatabase();
+  server = app.listen(0);
+  await new Promise<void>((r) => server.once("listening", () => r()));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  await new Promise<void>((r) => server.close(() => r()));
+});
+
+describe("local single-user mode", () => {
+  it("reports demo mode, local sign-in and the embedded database", async () => {
+    const { json } = await call<{ demo: boolean; auth: string; database: string }>("GET", "/status");
+    expect(json).toEqual({ demo: true, auth: "local", database: "embedded" });
+  });
+
+  it("signs everyone in as the local user and gives them the sample workflow", async () => {
+    const me = await call<{ id: string; email: string | null; isAdmin: boolean }>("GET", "/me");
+    expect(me.status).toBe(200);
+    expect(me.json).toMatchObject({ id: "local-user", email: null, isAdmin: true });
+    const workflows = await call<Array<{ name: string }>>("GET", "/workflows");
+    expect(workflows.json.map((w) => w.name)).toEqual(["Research brief"]);
+  });
+});
+
+describe("replay and compare", () => {
+  it("re-runs a past run with the same input and compares the two", async () => {
+    const [wf] = (await call<Array<{ id: string }>>("GET", "/workflows")).json;
+    const first = await call<Run>("POST", `/workflows/${wf.id}/runs`, { input: "Night trains in Europe" });
+    expect(first.status).toBe(201);
+    await waitForRunEnd(first.json.id);
+
+    const again = await call<Run>("POST", `/runs/${first.json.id}/fork`);
+    expect(again.status).toBe(201);
+    expect(again.json.input).toBe("Night trains in Europe");
+    expect(again.json.forkedFromRunId).toBe(first.json.id);
+    await waitForRunEnd(again.json.id);
+
+    const same = await call<{ nodes: DiffNode[] }>("GET", `/workflows/${wf.id}/runs/${first.json.id}/diff/${again.json.id}`);
+    expect(same.status).toBe(200);
+    expect(same.json.nodes.length).toBe(7);
+    // The demo model is deterministic, so the same input gives the same steps.
+    expect(same.json.nodes.filter((n) => n.changed)).toEqual([]);
+    expect(same.json.nodes.every((n) => n.a.status === "finished" && n.b.status === "finished")).toBe(true);
+
+    const other = await call<Run>("POST", `/runs/${first.json.id}/fork`, { input: "Night buses in Europe" });
+    await waitForRunEnd(other.json.id);
+    const diff = await call<{ nodes: DiffNode[] }>("GET", `/workflows/${wf.id}/runs/${first.json.id}/diff/${other.json.id}`);
+    const changed = diff.json.nodes.filter((n) => n.changed).map((n) => n.label);
+    expect(changed).toContain("Topic");
+    expect(changed).toContain("Writer");
+  });
+
+  it("will not compare a run with itself", async () => {
+    const [wf] = (await call<Array<{ id: string }>>("GET", "/workflows")).json;
+    const runs = await call<Run[]>("GET", `/workflows/${wf.id}/runs`);
+    const id = runs.json[0].id;
+    const res = await call<{ error: string }>("GET", `/workflows/${wf.id}/runs/${id}/diff/${id}`);
+    expect(res.status).toBe(400);
+  });
+});

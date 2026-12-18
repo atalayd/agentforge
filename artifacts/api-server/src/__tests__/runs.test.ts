@@ -1,0 +1,118 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import { db, migrateDatabase, runsTable, usersTable, workflowsTable, type Workflow } from "@workspace/db";
+import { setDemoDelayScale } from "../lib/ai";
+import { startRun } from "../lib/runStarter";
+import { createWorkflowFromTemplate, getTemplate, SAMPLE_TEMPLATE_SLUG } from "../lib/templates";
+import { waitForRunEnd } from "./helpers";
+
+const USER = "runs-test-user";
+let sample: Workflow;
+
+beforeAll(async () => {
+  setDemoDelayScale(0);
+  await migrateDatabase();
+  await db.insert(usersTable).values({ id: USER, name: "Test user", role: "user" });
+  const tmpl = getTemplate(SAMPLE_TEMPLATE_SLUG);
+  if (!tmpl) throw new Error("sample template missing");
+  sample = await createWorkflowFromTemplate(USER, tmpl);
+});
+
+async function runRow(id: string) {
+  const [row] = await db.select().from(runsTable).where(eq(runsTable.id, id));
+  return row;
+}
+
+describe("a run of the sample workflow", () => {
+  it("goes from running to succeeded and records each step in order", async () => {
+    const started = await startRun({ workflow: sample, userId: USER, input: "Heat pumps in cold climates", triggeredBy: "manual" });
+    if (!started.ok) throw new Error(started.error);
+    expect(started.run.status).toBe("running");
+
+    const events = await waitForRunEnd(started.run.id);
+    const row = await runRow(started.run.id);
+    expect(row.status).toBe("succeeded");
+    expect(row.output).toContain("Heat pumps in cold climates");
+    expect(row.finishedAt).not.toBeNull();
+
+    expect(events[0].type).toBe("run.started");
+    expect(events.at(-1)?.type).toBe("run.finished");
+    const seqs = events.map((e) => e.seq);
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+
+    const routed = events
+      .filter((e) => e.type === "orchestrator.routed")
+      .map((e) => (e.data as { toChildLabel: string }).toChildLabel);
+    expect(routed).toEqual(["Find sources", "Researcher", "Writer", "Fact checker"]);
+
+    for (const e of events.filter((ev) => ev.type === "node.started")) {
+      expect((e.data as { input?: unknown }).input).toEqual(expect.any(String));
+    }
+  });
+
+  it("stores the same token and cost totals the run view counted up to", async () => {
+    const started = await startRun({ workflow: sample, userId: USER, input: "Cargo bikes for city deliveries", triggeredBy: "manual" });
+    if (!started.ok) throw new Error(started.error);
+    const events = await waitForRunEnd(started.run.id);
+    const usage = events.filter((e) => e.type === "usage").map((e) => e.data as { inputTokens: number; outputTokens: number; costUsd: number });
+    expect(usage.length).toBeGreaterThan(3);
+    for (let i = 1; i < usage.length; i++) {
+      expect(usage[i].inputTokens).toBeGreaterThanOrEqual(usage[i - 1].inputTokens);
+      expect(usage[i].costUsd).toBeGreaterThanOrEqual(usage[i - 1].costUsd);
+    }
+    const last = usage.at(-1)!;
+    const row = await runRow(started.run.id);
+    expect(row.inputTokens).toBe(last.inputTokens);
+    expect(row.outputTokens).toBe(last.outputTokens);
+    expect(Number(row.costUsd)).toBeCloseTo(last.costUsd, 6);
+  });
+
+  it("marks the run failed when a step cannot run", async () => {
+    const [broken] = await db
+      .insert(workflowsTable)
+      .values({
+        userId: USER,
+        name: "Broken",
+        graph: {
+          nodes: [
+            { id: "in", type: "input", position: { x: 0, y: 0 }, data: { label: "In" } },
+            { id: "a", type: "agent", position: { x: 200, y: 0 }, data: { label: "Ghost", agentId: "00000000-0000-0000-0000-000000000000" } },
+            { id: "out", type: "output", position: { x: 400, y: 0 }, data: { label: "Out" } },
+          ],
+          edges: [
+            { id: "e1", source: "in", target: "a" },
+            { id: "e2", source: "a", target: "out" },
+          ],
+        },
+      })
+      .returning();
+    const started = await startRun({ workflow: broken, userId: USER, input: "anything", triggeredBy: "manual" });
+    if (!started.ok) throw new Error(started.error);
+    const events = await waitForRunEnd(started.run.id);
+    const row = await runRow(started.run.id);
+    expect(row.status).toBe("failed");
+    expect(row.error).toBeTruthy();
+    expect(events.at(-1)?.type).toBe("run.failed");
+  });
+
+  it("refuses to start a graph that cannot run", async () => {
+    const [noInput] = await db
+      .insert(workflowsTable)
+      .values({ userId: USER, name: "No input", graph: { nodes: [], edges: [] } })
+      .returning();
+    const result = await startRun({ workflow: noInput, userId: USER, input: "x", triggeredBy: "manual" });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.status).toBe(400);
+  });
+
+  it("keeps a stopped run stopped when the executor finishes later", async () => {
+    setDemoDelayScale(0.2);
+    const started = await startRun({ workflow: sample, userId: USER, input: "Stop me early", triggeredBy: "manual" });
+    if (!started.ok) throw new Error(started.error);
+    await db.update(runsTable).set({ status: "cancelled", finishedAt: new Date() }).where(eq(runsTable.id, started.run.id));
+    await waitForRunEnd(started.run.id);
+    setDemoDelayScale(0);
+    const row = await runRow(started.run.id);
+    expect(row.status).toBe("cancelled");
+  });
+});
