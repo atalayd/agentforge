@@ -135,7 +135,8 @@ function CustomNode({ icon, title, data, bg }: CustomNodeProps) {
         : "";
 
   const tokens = data.tokens ?? "";
-  const tail = tokens.length > 90 ? "…" + tokens.slice(-90) : tokens;
+  // Three lines of the stream box at 12 px; more would push the newest words out of view.
+  const tail = tokens.length > 60 ? "…" + tokens.slice(-60) : tokens;
 
   return (
     <div
@@ -157,7 +158,7 @@ function CustomNode({ icon, title, data, bg }: CustomNodeProps) {
         </div>
       </div>
       <div className="p-3 text-xs flex flex-col gap-1">
-        {data.label && <div className="font-medium text-[13px] leading-snug">{data.label}</div>}
+        {data.label && <div className="font-medium text-[15px] leading-snug">{data.label}</div>}
         {agent && (
           <div className="text-muted-foreground truncate" title={`Agent: ${agent.name}`}>
             {agent.name === data.label ? (data.runModel ?? agent.model) : `${agent.name} · ${data.runModel ?? agent.model}`}
@@ -170,19 +171,19 @@ function CustomNode({ icon, title, data, bg }: CustomNodeProps) {
         {(isRunning || (isDone && tokens)) && tokens && (
           <div
             data-testid="canvas-node-token-stream"
-            className="mt-1 rounded border border-orange-500/30 bg-orange-500/5 p-1.5 font-mono text-[10px] leading-snug text-orange-700 dark:text-orange-300 max-h-16 overflow-hidden break-words"
+            className="mt-1 rounded border border-orange-500/30 bg-orange-500/5 p-1.5 font-mono text-[12px] leading-snug text-orange-700 dark:text-orange-300 max-h-16 overflow-hidden break-words"
           >
             <span key={data.tokenCount ?? 0} className="af-token-stream inline">{tail}</span>
             {isRunning && <span className="af-cursor" />}
           </div>
         )}
         {isRunning && !tokens && (
-          <div className="mt-1 text-[10px] text-orange-500/80 font-mono">streaming<span className="af-cursor" /></div>
+          <div className="mt-1 text-[12px] text-orange-500/80 font-mono">streaming<span className="af-cursor" /></div>
         )}
         {data.iteration && (
           <div
             data-testid="orchestrator-iteration"
-            className="text-[10px] uppercase tracking-wider text-purple-500"
+            className="text-[11px] uppercase tracking-wider text-purple-500"
           >
             Round {data.iteration.current} of up to {data.iteration.max}
           </div>

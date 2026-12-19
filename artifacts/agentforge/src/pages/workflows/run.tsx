@@ -498,7 +498,7 @@ function RunView({ runId, workflowId }: { runId: string; workflowId: string }) {
                 edges={canvas.edges}
                 nodeTypes={nodeTypes}
                 fitView
-                fitViewOptions={{ padding: 0.12, maxZoom: 1.1 }}
+                fitViewOptions={{ padding: 0.06, maxZoom: 1.1 }}
                 nodesDraggable={false}
                 nodesConnectable={false}
                 elementsSelectable={false}
@@ -515,7 +515,7 @@ function RunView({ runId, workflowId }: { runId: string; workflowId: string }) {
           </div>
 
           <aside
-            className="lg:w-[420px] xl:w-[480px] shrink-0 border-t lg:border-t-0 lg:border-l bg-background lg:overflow-y-auto"
+            className="lg:w-[380px] xl:w-[420px] shrink-0 border-t lg:border-t-0 lg:border-l bg-background lg:overflow-y-auto"
             data-scroll-root
           >
             <div className="p-3 md:p-4 space-y-4">
