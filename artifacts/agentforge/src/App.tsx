@@ -27,7 +27,15 @@ import Layout from "@/components/layout";
 import { OnboardingTour } from "@/components/OnboardingTour";
 import { authMode, clerkPublishableKey, ClerkAuthBridge, useAuthState } from "@/lib/auth";
 
-const queryClient = new QueryClient();
+// A 404 or 403 will not change on a retry, and retrying keeps a page on its
+// loading skeleton for seconds before it can say the thing is missing.
+function shouldRetry(failureCount: number, error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  if (typeof status === "number" && status >= 400 && status < 500) return false;
+  return failureCount < 3;
+}
+
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: shouldRetry } } });
 
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");

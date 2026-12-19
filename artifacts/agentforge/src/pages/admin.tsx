@@ -41,6 +41,7 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { Redirect } from "wouter";
+import { StatusPill, triggerText } from "@/components/run/StatusPill";
 
 interface AdminUser {
   id: string;
@@ -109,7 +110,7 @@ const KNOWN_FEATURE_FLAGS: Array<{ key: string; label: string; description: stri
   { key: "betaTemplates", label: "Beta templates", description: "Early access to experimental templates." },
   { key: "advancedAnalytics", label: "Advanced analytics", description: "Cohort & funnel charts on dashboard." },
   { key: "customModels", label: "Custom models", description: "Bring-your-own model selection in agents." },
-  { key: "highRateLimits", label: "Elevated rate limits", description: "10× the default per-minute caps." },
+  { key: "highRateLimits", label: "Higher rate limits", description: "10× the default per-minute caps." },
 ];
 
 async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
@@ -541,7 +542,7 @@ function InvitesTab() {
       <Card className="p-5">
         <h2 className="font-semibold mb-1">Issue promo codes</h2>
         <p className="text-xs text-muted-foreground mb-4">
-          Generate redeemable codes that grant Pro access. Useful for partnerships, beta waves, or marketing campaigns.
+          Create codes that give an account Pro access when redeemed.
         </p>
         <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
           <div className="md:col-span-2 space-y-1">
@@ -677,8 +678,8 @@ function ActivityTab() {
               {runs.map((r) => (
                 <tr key={r.id} className="border-t">
                   <td className="px-3 py-2 text-xs truncate max-w-[200px]">{r.userEmail ?? r.userId}</td>
-                  <td className="px-3 py-2"><Badge variant={r.status === "succeeded" ? "default" : r.status === "failed" ? "destructive" : "outline"} className="text-[10px]">{r.status}</Badge></td>
-                  <td className="px-3 py-2 text-xs">{r.triggeredBy}</td>
+                  <td className="px-3 py-2"><StatusPill status={r.status} /></td>
+                  <td className="px-3 py-2 text-xs">{triggerText(r.triggeredBy, false)}</td>
                   <td className="px-3 py-2 text-xs tabular-nums">{r.costUsd ? `$${Number(r.costUsd).toFixed(4)}` : "—"}</td>
                   <td className="px-3 py-2 text-xs text-muted-foreground">{format(new Date(r.createdAt), "MMM d, HH:mm")}</td>
                 </tr>
@@ -735,17 +736,17 @@ export default function AdminPage() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="h-14 border-b flex items-center justify-between px-6 shrink-0 bg-card">
-        <div className="flex items-center gap-2">
-          <Shield className="h-5 w-5 text-orange-500" />
-          <h1 className="font-bold text-lg">Admin Panel</h1>
-          <Badge className="bg-orange-500/15 text-orange-600 border-0 text-[10px] uppercase tracking-wide">
-            {me.email ?? "admin"}
-          </Badge>
-        </div>
-      </div>
-      <div className="flex-1 overflow-auto p-4 md:p-6">
+      <div className="flex-1 overflow-auto p-4 md:p-8">
         <div className="max-w-6xl mx-auto">
+          <div className="mb-6">
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Admin</h1>
+              <Badge className="bg-orange-500/15 text-orange-600 border-0 text-[10px] uppercase tracking-wide">
+                {me.email ?? "admin"}
+              </Badge>
+            </div>
+            <p className="text-muted-foreground mt-1">Accounts, promo codes and activity across every user.</p>
+          </div>
           <Tabs defaultValue={tab} className="w-full">
             <TabsList className="mb-4 max-w-full overflow-x-auto justify-start">
               <TabsTrigger value="stats" data-testid="tab-stats"><BarChart3 className="h-4 w-4 mr-1" /> Stats</TabsTrigger>

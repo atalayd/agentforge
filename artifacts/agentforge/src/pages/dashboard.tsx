@@ -15,8 +15,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
 import { formatCost } from "@/lib/cost";
+import { StatusPill } from "@/components/run/StatusPill";
 
 interface SparkProps {
   data: Array<{ date: string; value: number }>;
@@ -87,7 +87,7 @@ export default function Dashboard() {
       (acc, b) => ({ r: acc.r + b.runs, s: acc.s + (b.succeeded ?? 0) }),
       { r: 0, s: 0 },
     );
-    return totals.r > 0 ? Math.round((totals.s / totals.r) * 100) : 0;
+    return totals.r > 0 ? Math.round((totals.s / totals.r) * 100) : null;
   })();
 
   return (
@@ -185,7 +185,7 @@ export default function Dashboard() {
                 <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
                   <CheckCircle2 className="h-4 w-4 text-primary" /> Success rate
                 </CardTitle>
-                <span className="text-lg font-bold">{overallSuccess}%</span>
+                <span className="text-lg font-bold">{overallSuccess === null ? "—" : `${overallSuccess}%`}</span>
               </div>
               <CardDescription className="text-xs">% succeeded per day</CardDescription>
             </CardHeader>
@@ -228,18 +228,7 @@ export default function Dashboard() {
                         {format(new Date(run.createdAt), "MMM d, yyyy h:mm a")}
                       </div>
                     </div>
-                    <Badge
-                      variant={
-                        run.status === "succeeded"
-                          ? "default"
-                          : run.status === "failed"
-                            ? "destructive"
-                            : "secondary"
-                      }
-                      className={run.status === "succeeded" ? "bg-emerald-500 hover:bg-emerald-600" : ""}
-                    >
-                      {run.status}
-                    </Badge>
+                    <StatusPill status={run.status} />
                   </div>
                 ))
               )}

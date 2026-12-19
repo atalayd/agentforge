@@ -17,9 +17,10 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { formatCost, formatTokens } from "@/lib/cost";
+import { StatusPill, statusText, triggerText } from "@/components/run/StatusPill";
 
 const STATUSES = ["all", "running", "succeeded", "failed", "cancelled"] as const;
-const TRIGGERS = ["all", "manual", "webhook", "cron", "api"] as const;
+const TRIGGERS = ["all", "manual", "webhook", "cron"] as const;
 
 export default function RunsList() {
   const { toast } = useToast();
@@ -98,7 +99,7 @@ export default function RunsList() {
                 <SelectTrigger data-testid="filter-status"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {STATUSES.map((s) => (
-                    <SelectItem key={s} value={s}>{s}</SelectItem>
+                    <SelectItem key={s} value={s}>{s === "all" ? "All statuses" : statusText(s)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -109,7 +110,7 @@ export default function RunsList() {
                 <SelectTrigger data-testid="filter-source"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {TRIGGERS.map((s) => (
-                    <SelectItem key={s} value={s}>{s}</SelectItem>
+                    <SelectItem key={s} value={s}>{s === "all" ? "All sources" : triggerText(s, false)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -177,21 +178,10 @@ export default function RunsList() {
                       >
                         Run {run.id.slice(0, 8)}
                       </Link>
-                      <Badge
-                        variant={
-                          run.status === "succeeded"
-                            ? "default"
-                            : run.status === "failed"
-                              ? "destructive"
-                              : "secondary"
-                        }
-                        className={run.status === "succeeded" ? "bg-emerald-500 hover:bg-emerald-600" : ""}
-                      >
-                        {run.status}
-                      </Badge>
+                      <StatusPill status={run.status} />
                       {run.triggeredBy && run.triggeredBy !== "manual" && (
-                        <Badge variant="outline" className="text-[10px] uppercase">
-                          {run.triggeredBy}
+                        <Badge variant="outline" className="text-[10px]">
+                          {triggerText(run.triggeredBy)}
                         </Badge>
                       )}
                     </div>

@@ -10,9 +10,10 @@ import {
 } from "@xyflow/react";
 import { ExternalLink, Sparkles } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { format } from "date-fns";
+import { StatusPill, triggerText } from "@/components/run/StatusPill";
+import { isDemoRun } from "@/lib/run-view";
 import {
   nodeTypes,
   type AgentForgeNode,
@@ -132,6 +133,7 @@ export default function PublicRun({ params }: { params: { token: string } }) {
   }
 
   const { run, workflow, events } = data;
+  const demo = isDemoRun(events);
 
   return (
     <div
@@ -163,24 +165,26 @@ export default function PublicRun({ params }: { params: { token: string } }) {
                 {workflow?.name ?? "Workflow run"}
               </h1>
               <p className="text-xs text-muted-foreground mt-1">
-                Ran {format(new Date(run.createdAt), "MMM d, yyyy h:mm a")} ·
-                triggered by {run.triggeredBy}
+                Ran {format(new Date(run.createdAt), "MMM d, yyyy h:mm a")} ·{" "}
+                {triggerText(run.triggeredBy)}
               </p>
             </div>
-            <Badge
-              variant={
-                run.status === "succeeded"
-                  ? "default"
-                  : run.status === "failed"
-                    ? "destructive"
-                    : "secondary"
-              }
-              data-testid="public-run-status"
-            >
-              {run.status}
-            </Badge>
+            <StatusPill status={run.status} testId="public-run-status" />
           </div>
         </div>
+
+        {demo && (
+          <div
+            className="flex items-center gap-2 px-6 py-2 text-sm bg-amber-50 text-amber-800 border-b border-amber-200"
+            data-testid="public-demo-label"
+          >
+            <Sparkles className="h-4 w-4 shrink-0" />
+            <span>
+              <span className="font-semibold">Demo run, sample responses.</span>{" "}
+              This run used the built-in demo model, so the answer below is made-up sample text.
+            </span>
+          </div>
+        )}
 
         <div
           className="h-[420px] border-b shrink-0 bg-zinc-50 dark:bg-zinc-950"
@@ -220,7 +224,7 @@ export default function PublicRun({ params }: { params: { token: string } }) {
           {run.output && (
             <section>
               <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-2">
-                Final output
+                {demo ? "Answer (sample text)" : "Answer"}
               </h2>
               <pre
                 className="bg-muted p-4 rounded-lg text-sm whitespace-pre-wrap break-words"
@@ -243,8 +247,7 @@ export default function PublicRun({ params }: { params: { token: string } }) {
           )}
 
           <section className="text-xs text-muted-foreground border-t pt-4">
-            {events.length} event{events.length === 1 ? "" : "s"} captured
-            during execution. Build your own AI agent workflows at{" "}
+            Rebuilt from {events.length} recorded event{events.length === 1 ? "" : "s"}. Made with{" "}
             <a
               href={import.meta.env.BASE_URL}
               className="text-primary hover:underline"

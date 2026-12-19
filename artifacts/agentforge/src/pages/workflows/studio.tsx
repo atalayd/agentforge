@@ -55,6 +55,8 @@ import { Badge } from "@/components/ui/badge";
 import { format } from "date-fns";
 import type { ComponentType } from "react";
 import type { NodeProps } from "@xyflow/react";
+import { StatusPill } from "@/components/run/StatusPill";
+import { MissingPanel } from "@/pages/not-found";
 
 export interface RunEvent {
   type: string;
@@ -79,6 +81,8 @@ export interface AgentForgeNodeData extends Record<string, unknown> {
   routedChildLabel?: string;
   /** For orchestrator nodes: current iteration / max iterations during a run. */
   iteration?: { current: number; max: number };
+  /** On the run page: the model this step used, which may differ from the agent's model today. */
+  runModel?: string;
 }
 export type AgentForgeNode = Node<AgentForgeNodeData>;
 
@@ -135,7 +139,9 @@ function CustomNode({ icon, title, data, bg }: CustomNodeProps) {
   return (
     <div
       data-testid={`canvas-node-${data.status ?? "idle"}`}
-      className={`rounded-md border bg-background shadow-sm min-w-[180px] max-w-[260px] overflow-hidden transition-colors ${stateClass}`}
+      // A fixed width keeps a node from growing sideways into its neighbour
+      // when streamed text arrives during a run.
+      className={`rounded-md border bg-background shadow-sm w-[200px] overflow-hidden transition-colors ${stateClass}`}
     >
       <Handle type="target" position={Position.Left} className="w-2 h-4 rounded-sm bg-muted-foreground" />
       <div className={`px-3 py-2 border-b flex items-center gap-2 ${bg}`}>
@@ -150,10 +156,10 @@ function CustomNode({ icon, title, data, bg }: CustomNodeProps) {
         </div>
       </div>
       <div className="p-3 text-xs flex flex-col gap-1">
-        {data.label && <div className="font-medium">{data.label}</div>}
+        {data.label && <div className="font-medium text-[13px] leading-snug">{data.label}</div>}
         {agent && (
           <div className="text-muted-foreground truncate" title={`Agent: ${agent.name}`}>
-            {agent.name === data.label ? agent.model : `${agent.name} · ${agent.model}`}
+            {agent.name === data.label ? (data.runModel ?? agent.model) : `${agent.name} · ${data.runModel ?? agent.model}`}
           </div>
         )}
         {(title === "Agent" || title === "Orchestrator") && !data.agentId && (
@@ -177,7 +183,7 @@ function CustomNode({ icon, title, data, bg }: CustomNodeProps) {
             data-testid="orchestrator-iteration"
             className="text-[10px] uppercase tracking-wider text-purple-500"
           >
-            Step {data.iteration.current}/{data.iteration.max}
+            Round {data.iteration.current} of up to {data.iteration.max}
           </div>
         )}
         {data.routedChildLabel && (
@@ -499,6 +505,13 @@ function PublishStatus({
 function FlowCanvas({ workflowId }: { workflowId: string }) {
   const [, setLocation] = useLocation();
   const { data: workflow, isLoading } = useGetWorkflow(workflowId);
+  // Fit the view only to the nodes the workflow opened with. On an empty
+  // canvas, React Flow would otherwise run its first fit when the first node
+  // is dropped and jump that node away from the cursor.
+  const fitOnOpenRef = useRef<boolean | null>(null);
+  if (workflow && fitOnOpenRef.current === null) {
+    fitOnOpenRef.current = (workflow.graph?.nodes?.length ?? 0) > 0;
+  }
   // `mutate` keeps its identity across renders; the mutation object does not.
   const { mutate: saveWorkflow } = useUpdateWorkflow();
   const createRun = useCreateWorkflowRun();
@@ -792,7 +805,7 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
 
       // Centre the new card under the cursor, wherever the canvas is panned.
       const drop = screenToFlowPosition({ x: event.clientX, y: event.clientY });
-      const position = { x: drop.x - 90, y: drop.y - 30 };
+      const position = { x: drop.x - 100, y: drop.y - 30 };
 
       const baseLabel = type === "tool" && toolKind
         ? (TOOL_LABELS[toolKind as ToolKind] ?? toolKind)
@@ -876,7 +889,7 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
   };
 
   if (isLoading) return <div className="p-8"><Skeleton className="h-full w-full" /></div>;
-  if (!workflow) return <div className="p-8">Workflow not found.</div>;
+  if (!workflow) return <MissingPanel title="Workflow not found" href="/workflows" cta="Back to workflows" />;
 
   return (
     <AgentLookupContext.Provider value={agentLookup}>
@@ -1017,7 +1030,7 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
                 nodesDraggable={!isMobile}
                 nodesConnectable={!isMobile}
                 deleteKeyCode={isMobile ? null : undefined}
-                fitView
+                fitView={fitOnOpenRef.current ?? false}
                 fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
                 minZoom={0.2}
                 proOptions={{ hideAttribution: true }}
@@ -1054,7 +1067,7 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
               )}
               {isMobile && (
                 <div
-                  className="absolute inset-x-3 bottom-3 z-20 rounded-lg border bg-card/95 backdrop-blur px-3 py-2 text-xs text-muted-foreground shadow-sm"
+                  className="absolute left-14 right-3 bottom-3 z-20 rounded-lg border bg-card/95 backdrop-blur px-3 py-2 text-xs text-muted-foreground shadow-sm"
                   data-testid="mobile-canvas-note"
                 >
                   Editing the canvas needs a wider screen. You can look around and run the workflow from here.
@@ -1144,7 +1157,7 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
 
                   {selectedNode.type === "orchestrator" && (
                     <div className="space-y-2">
-                      <Label htmlFor="orchestrator-max-iterations">Max iterations</Label>
+                      <Label htmlFor="orchestrator-max-iterations">Max rounds</Label>
                       <Input
                         id="orchestrator-max-iterations"
                         data-testid="orchestrator-max-iterations"
@@ -1236,10 +1249,7 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
                       <div className="text-sm text-muted-foreground">{format(new Date(run.createdAt), "MMM d, yyyy h:mm a")}</div>
                     </div>
                     <div className="flex items-center gap-4">
-                      <span className={`px-2 py-1 rounded text-xs font-medium ${
-                        run.status === "succeeded" ? "bg-emerald-500/20 text-emerald-500" :
-                        run.status === "failed" ? "bg-red-500/20 text-red-500" : "bg-blue-500/20 text-blue-500"
-                      }`}>{run.status}</span>
+                      <StatusPill status={run.status} />
                       <Link href={`/workflows/${workflow.id}/runs/${run.id}`}>
                         <Button variant="outline" size="sm">View <ChevronRight className="ml-1 h-4 w-4"/></Button>
                       </Link>
@@ -1272,7 +1282,7 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
             />
             {serverStatus?.demo && (
               <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-                Demo mode: no OpenAI key is set, so the agents answer with sample text. Everything else runs for real.
+                Demo mode: no OpenAI key is set, so the agents answer with sample text and web search returns example.org links. Tools that call out, such as Slack and HTTP, still run for real.
               </p>
             )}
             <Button
@@ -1298,6 +1308,27 @@ export default function WorkflowStudio({ params }: { params: { id: string } }) {
       <FlowCanvas workflowId={params.id} />
     </ReactFlowProvider>
   );
+}
+
+/**
+ * Postgres jsonb hands keys back in its own order, so a saved version and the
+ * draft can hold the same graph with keys shuffled. Sorting them keeps the two
+ * sides lined up and stops identical nodes from counting as changed.
+ */
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.keys(value as Record<string, unknown>)
+        .sort()
+        .map((k) => [k, sortKeys((value as Record<string, unknown>)[k])]),
+    );
+  }
+  return value;
+}
+
+function graphJson(graph: { nodes: AgentForgeNode[]; edges: Edge[] }): string {
+  return JSON.stringify({ nodes: sortKeys(graph.nodes), edges: sortKeys(graph.edges) }, null, 2);
 }
 
 interface VersionEntry {
@@ -1337,8 +1368,8 @@ function VersionsPanel({
   const leftGraph = selected ? selected.graph : currentGraph;
   const rightGraph = currentGraph;
 
-  const leftJson = useMemo(() => JSON.stringify(leftGraph, null, 2), [leftGraph]);
-  const rightJson = useMemo(() => JSON.stringify(rightGraph, null, 2), [rightGraph]);
+  const leftJson = useMemo(() => graphJson(leftGraph), [leftGraph]);
+  const rightJson = useMemo(() => graphJson(rightGraph), [rightGraph]);
 
   // Compute structural diffs (added / removed / modified node ids; same for edges).
   const diff = useMemo(() => {
@@ -1362,7 +1393,7 @@ function VersionsPanel({
       const np = n.position ?? { x: 0, y: 0 };
       const sameType = left.type === n.type;
       const samePos = Math.round(lp.x) === Math.round(np.x) && Math.round(lp.y) === Math.round(np.y);
-      const sameData = JSON.stringify(left.data) === JSON.stringify(n.data);
+      const sameData = JSON.stringify(sortKeys(left.data)) === JSON.stringify(sortKeys(n.data));
       if (!sameType || !samePos || !sameData) modifiedNodes.push(id);
     });
     leftNodes.forEach((_n, id) => {

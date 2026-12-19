@@ -23,3 +23,21 @@ export default function NotFound() {
     </div>
   );
 }
+
+/** In-app version for a record that does not exist, shown inside the layout. */
+export function MissingPanel({ title, href, cta }: { title: string; href: string; cta: string }) {
+  return (
+    <div className="flex-1 flex items-center justify-center p-8" data-testid="missing-panel">
+      <div className="max-w-sm text-center">
+        <Compass className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
+        <h1 className="text-xl font-semibold">{title}</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          It may have been deleted, or the link is wrong.
+        </p>
+        <Button asChild className="mt-5">
+          <Link href={href}>{cta}</Link>
+        </Button>
+      </div>
+    </div>
+  );
+}

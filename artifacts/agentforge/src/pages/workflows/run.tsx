@@ -35,12 +35,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { AnimatedNumber } from "@/components/run/AnimatedNumber";
 import { StepLog } from "@/components/run/StepLog";
+import { StatusPill, formatSeconds } from "@/components/run/StatusPill";
 import {
   buildCanvas,
   buildLog,
@@ -52,6 +52,7 @@ import {
   type StepItem,
 } from "@/lib/run-view";
 import { nodeTypes, AgentLookupContext, agentLookupFrom, type AgentForgeNode, type RunEvent } from "./studio";
+import { MissingPanel } from "@/pages/not-found";
 
 async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${import.meta.env.BASE_URL}api${path}`, {
@@ -73,34 +74,6 @@ async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T
 }
 
 type PeerRun = { id: string; status: string; createdAt: string };
-
-const STATUS_STYLE: Record<string, string> = {
-  running: "bg-orange-100 text-orange-700 border-orange-200",
-  succeeded: "bg-emerald-100 text-emerald-700 border-emerald-200",
-  failed: "bg-red-100 text-red-700 border-red-200",
-  cancelled: "bg-zinc-100 text-zinc-600 border-zinc-200",
-};
-
-const STATUS_TEXT: Record<string, string> = {
-  running: "Running",
-  succeeded: "Finished",
-  failed: "Failed",
-  cancelled: "Stopped",
-};
-
-function StatusPill({ status }: { status: string }) {
-  return (
-    <span
-      data-testid="run-status-badge"
-      data-status={status}
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${STATUS_STYLE[status] ?? STATUS_STYLE.cancelled}`}
-    >
-      {status === "running" && <span className="h-1.5 w-1.5 rounded-full bg-orange-500 af-dot-pulse" />}
-      {status === "succeeded" && <Check className="h-3 w-3" />}
-      {STATUS_TEXT[status] ?? status}
-    </span>
-  );
-}
 
 function Stat({ icon: Icon, label, children }: { icon: typeof Clock; label: string; children: React.ReactNode }) {
   return (
@@ -219,9 +192,9 @@ function CompareMenu({ runId, workflowId }: { runId: string; workflowId: string 
               onClick={() => setLocation(`/workflows/${workflowId}/runs/${runId}/diff/${p.id}`)}
               data-testid={`compare-with-${p.id}`}
             >
-              <Badge variant={p.status === "succeeded" ? "default" : p.status === "failed" ? "destructive" : "secondary"} className="mr-2">
-                {p.status}
-              </Badge>
+              <span className="mr-2">
+                <StatusPill status={p.status} />
+              </span>
               <span className="font-mono text-xs mr-2">{p.id.slice(0, 8)}</span>
               <span className="text-xs text-muted-foreground">{format(new Date(p.createdAt), "MMM d HH:mm")}</span>
             </DropdownMenuItem>
@@ -339,7 +312,7 @@ function RunView({ runId, workflowId }: { runId: string; workflowId: string }) {
       </div>
     );
   }
-  if (!run) return <div className="p-8">Run not found.</div>;
+  if (!run) return <MissingPanel title="Run not found" href="/runs" cta="Back to runs" />;
 
   const live = isRunning || replaying;
   const demo = isDemoRun(allEvents);
@@ -369,9 +342,9 @@ function RunView({ runId, workflowId }: { runId: string; workflowId: string }) {
       ? "succeeded"
       : shown.some((e) => e.type === "run.failed")
         ? "failed"
-        : "running"
+        : "replaying"
     : run.status;
-  const finished = shownStatus !== "running";
+  const finished = shownStatus !== "running" && shownStatus !== "replaying";
   const finalOutput = replaying
     ? (() => {
         const end = shown.find((e) => e.type === "run.finished");
@@ -419,12 +392,7 @@ function RunView({ runId, workflowId }: { runId: string; workflowId: string }) {
             <div className="text-xs text-muted-foreground truncate">{workflow?.name ?? "Workflow"}</div>
             <div className="flex items-center gap-2 min-w-0">
               <h1 className="font-semibold truncate">Run {run.id.slice(0, 8)}</h1>
-              <StatusPill status={shownStatus} />
-              {replaying && (
-                <span className="text-xs font-medium text-purple-600" data-testid="replay-indicator">
-                  Replaying
-                </span>
-              )}
+              <StatusPill status={shownStatus} testId="run-status-badge" />
             </div>
           </div>
           <div className="flex items-center gap-2 w-full sm:w-auto justify-end" data-testid="run-actions">
@@ -473,7 +441,7 @@ function RunView({ runId, workflowId }: { runId: string; workflowId: string }) {
             <span>
               <span className="font-semibold">Demo run, sample responses.</span>{" "}
               <span className="hidden sm:inline">
-                No OpenAI key is set, so each agent answers with made-up text. The routing, timing and totals are real.
+                No OpenAI key is set, so the agents answer with made-up text and web search returns example.org links. The timing, token counts and cost are simulated too.
               </span>
             </span>
           </div>
@@ -483,7 +451,7 @@ function RunView({ runId, workflowId }: { runId: string; workflowId: string }) {
           <div className="flex flex-col min-w-0 lg:flex-1 lg:min-h-0">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2 p-3 border-b bg-card/60 shrink-0" data-testid="run-stats">
               <Stat icon={Clock} label={finished ? "Took" : "Elapsed"}>
-                {(Math.max(0, elapsedMs) / 1000).toFixed(1)} s
+                {formatSeconds(elapsedMs)}
               </Stat>
               <Stat icon={Hash} label="Tokens">
                 <AnimatedNumber value={totalTokens} format={(n) => Math.round(n).toLocaleString()} testId="run-token-count" />

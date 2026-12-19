@@ -3,7 +3,7 @@ import { useLocation } from "wouter";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { ArrowLeft, Save, Trash2, Code2, PenLine, MessageSquare, Send, Loader2 } from "lucide-react";
+import { ArrowLeft, Save, Trash2, Code2, PenLine, MessageSquare, Send, Loader2, Sparkles } from "lucide-react";
 import { useGetAgent, useUpdateAgent, useDeleteAgent } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
@@ -18,6 +18,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AVAILABLE_TOOLS } from "@/lib/tools";
 import { CodeEditor } from "@/components/CodeEditor";
+import { MissingPanel } from "@/pages/not-found";
+import { useServerStatus } from "@/lib/server-status";
 
 type AgentDraft = z.infer<typeof agentSchema>;
 
@@ -138,7 +140,7 @@ export default function AgentStudio({ params }: { params: { id: string } }) {
   }
 
   if (!agent) {
-    return <div className="p-8 text-center text-muted-foreground">Agent not found</div>;
+    return <MissingPanel title="Agent not found" href="/agents" cta="Back to agents" />;
   }
 
   return (
@@ -395,6 +397,7 @@ interface PlaygroundTurn {
 }
 
 function AgentPlayground({ agentId }: { agentId: string }) {
+  const demo = useServerStatus().data?.demo === true;
   const [message, setMessage] = useState("");
   const [turns, setTurns] = useState<PlaygroundTurn[]>([]);
   const [streaming, setStreaming] = useState(false);
@@ -490,7 +493,18 @@ function AgentPlayground({ agentId }: { agentId: string }) {
   return (
     <div className="bg-card border rounded-xl flex flex-col h-[600px]" data-testid="agent-playground">
       <div className="px-4 py-3 border-b flex items-center justify-between">
-        <div className="text-sm font-medium">Playground</div>
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="text-sm font-medium">Playground</div>
+          {demo && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800"
+              data-testid="playground-demo-label"
+              title="No OpenAI key is set, so replies are made-up sample text."
+            >
+              <Sparkles className="h-3 w-3" /> Demo replies, sample text
+            </span>
+          )}
+        </div>
         {turns.length > 0 && (
           <Button variant="ghost" size="sm" onClick={() => setTurns([])} disabled={streaming}>
             Clear

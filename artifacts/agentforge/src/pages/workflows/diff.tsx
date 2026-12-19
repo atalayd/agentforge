@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card } from "@/components/ui/card";
+import { StatusPill, formatSeconds, triggerText } from "@/components/run/StatusPill";
 
 type NodeStatus = "idle" | "running" | "finished" | "error";
 
@@ -37,6 +38,7 @@ interface RunHeader {
   createdAt: string;
   finishedAt: string | null;
   triggeredBy: string;
+  forkedFromRunId?: string | null;
 }
 
 interface DiffResponse {
@@ -44,6 +46,7 @@ interface DiffResponse {
   runA: RunHeader;
   runB: RunHeader;
   nodes: DiffNode[];
+  demo?: boolean;
 }
 
 function fmtVal(v: unknown): string {
@@ -56,32 +59,16 @@ function fmtVal(v: unknown): string {
   }
 }
 
-function statusBadge(status: string) {
-  return (
-    <Badge
-      variant={
-        status === "succeeded" || status === "finished"
-          ? "default"
-          : status === "failed" || status === "error"
-            ? "destructive"
-            : "secondary"
-      }
-    >
-      {status}
-    </Badge>
-  );
-}
-
 function NodeCell({ s, otherText }: { s: NodeSummary; otherText: string }) {
   const ownText = s.error ?? fmtVal(s.output ?? s.input);
   const differs = ownText !== otherText;
   return (
     <div className="flex-1 min-w-0">
       <div className="flex items-center gap-2 mb-1.5">
-        {statusBadge(s.status)}
+        <StatusPill status={s.status} />
         {s.durationMs !== null && (
           <span className="text-xs text-muted-foreground">
-            {s.durationMs}ms
+            {formatSeconds(s.durationMs)}
           </span>
         )}
       </div>
@@ -237,7 +224,7 @@ export default function WorkflowDiff({
                     <code className="text-xs text-muted-foreground">
                       {run.id.slice(0, 8)}
                     </code>
-                    {statusBadge(run.status)}
+                    <StatusPill status={run.status} />
                   </div>
                   <Button
                     size="sm"
@@ -250,8 +237,8 @@ export default function WorkflowDiff({
                   </Button>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  {format(new Date(run.createdAt), "MMM d, yyyy h:mm:ss a")} ·
-                  triggered by {run.triggeredBy}
+                  {format(new Date(run.createdAt), "MMM d, yyyy h:mm:ss a")} ·{" "}
+                  {triggerText(run.triggeredBy, Boolean(run.forkedFromRunId))}
                 </p>
               </Card>
             ))}
@@ -263,9 +250,15 @@ export default function WorkflowDiff({
               <Equal className="h-10 w-10 mx-auto text-muted-foreground mb-3" />
               <h2 className="font-semibold">Identical</h2>
               <p className="text-sm text-muted-foreground mt-1">
-                Every node produced the same output. Toggle "Show all" to
-                inspect anyway.
+                Every step gave the same output. Press "Show all" to look
+                anyway.
               </p>
+              {data.demo && (
+                <p className="text-sm text-muted-foreground mt-3 max-w-md mx-auto">
+                  The demo model gives the same answer to the same input. Run
+                  it again with a different input to see a real difference.
+                </p>
+              )}
             </Card>
           ) : (
             <div className="space-y-3" data-testid="diff-node-list">

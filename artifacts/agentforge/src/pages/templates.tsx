@@ -136,17 +136,14 @@ export default function TemplatesPage() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="h-14 border-b flex items-center px-6 shrink-0 bg-card">
-        <div>
-          <h1 className="font-bold text-lg">Templates</h1>
-          <p className="text-xs text-muted-foreground -mt-0.5">
-            Starter workflows. Using one copies it and its agents into your account to edit and run.
-          </p>
-        </div>
-      </div>
-
-      <div className="flex-1 overflow-auto p-6">
+      <div className="flex-1 overflow-auto p-4 md:p-8">
         <div className="max-w-5xl mx-auto space-y-10">
+          <div>
+            <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Templates</h1>
+            <p className="text-muted-foreground mt-1">
+              Starter workflows. Using one copies it and its agents into your account to edit and run.
+            </p>
+          </div>
           {userTemplates && userTemplates.length > 0 && (
             <section data-testid="my-templates-section">
               <h2 className="text-base font-semibold mb-3 flex items-center gap-2">
@@ -195,7 +192,7 @@ export default function TemplatesPage() {
 
           <section>
             <h2 className="text-base font-semibold mb-3 flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-primary" /> Starter Templates
+              <Sparkles className="h-4 w-4 text-primary" /> Starter templates
             </h2>
             {loading ? (
               <p className="text-sm text-muted-foreground">Loading templates…</p>

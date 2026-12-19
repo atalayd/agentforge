@@ -81,7 +81,7 @@ export function buildCanvas(
 ): { nodes: AgentForgeNode[]; edges: Edge[] } {
   const data = new Map<string, AgentForgeNodeData>();
   for (const n of graphNodes) {
-    data.set(n.id, { ...n.data, status: "idle", tokens: "", tokenCount: 0, iteration: undefined, routedChildLabel: undefined });
+    data.set(n.id, { ...n.data, status: "idle", tokens: "", tokenCount: 0, iteration: undefined, routedChildLabel: undefined, runModel: undefined });
   }
   const edgeState = new Map<string, EdgeState>();
   const patch = (id: string, p: Partial<AgentForgeNodeData>) => {
@@ -97,7 +97,7 @@ export function buildCanvas(
     const id = ev.nodeId ?? "";
     switch (ev.type) {
       case "node.started": {
-        patch(id, { status: "running", tokens: "", tokenCount: 0 });
+        patch(id, { status: "running", tokens: "", tokenCount: 0, runModel: str(ev.data?.model) || undefined });
         const via = str(ev.data?.viaOrchestrator);
         setEdges((e) => e.target === id && (!via || e.source === via), "active");
         break;
