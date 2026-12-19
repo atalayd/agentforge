@@ -217,19 +217,19 @@ export default function Dashboard() {
                 </div>
               ) : (
                 stats?.recentRuns?.map((run) => (
-                  <div key={run.id} className="p-4 flex items-center justify-between hover:bg-muted/50 transition-colors">
+                  <Link
+                    key={run.id}
+                    href={`/workflows/${run.workflowId}/runs/${run.id}`}
+                    className="p-4 flex items-center justify-between hover:bg-muted/50 transition-colors"
+                  >
                     <div>
-                      <div className="font-medium text-sm">
-                        <Link href={`/workflows/${run.workflowId}/runs/${run.id}`} className="hover:underline">
-                          Run {run.id.slice(0, 8)}
-                        </Link>
-                      </div>
+                      <div className="font-medium text-sm">Run {run.id.slice(0, 8)}</div>
                       <div className="text-xs text-muted-foreground mt-1">
                         {format(new Date(run.createdAt), "MMM d, yyyy h:mm a")}
                       </div>
                     </div>
                     <StatusPill status={run.status} />
-                  </div>
+                  </Link>
                 ))
               )}
             </div>
