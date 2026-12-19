@@ -65,16 +65,16 @@ A webhook trigger expects a JSON object and hands it to the workflow as text. Po
 AgentForge is a working prototype. These are the limits I know about:
 
 - Steps run one at a time in graph order, even where two branches could run side by side.
-- Stop marks a run as stopped right away, but the executor keeps working through the remaining steps in the background. With a real key, those model calls are still made and billed.
+- Stop cuts off the step that is running, and no later step starts. Tokens from the cut-off call are left out of the run's totals, though with a real key OpenAI may still bill for the part it already wrote.
 - A past run is drawn on the workflow's current canvas. If you delete or move nodes after a run, its replay uses the new layout.
 - Nodes that no path from the Input node reaches are skipped, so a node you dropped and never connected does not run.
 - Demo answers are canned text with your topic dropped in. Two demo runs with the same input give the same text, so compare shows "Identical". Change the input to see a real difference.
 - The HTTP tool resolves every host and refuses private, loopback and cloud metadata addresses, on each redirect too. It still lets a model fetch URLs, so think before you open it to strangers.
 - Local mode has one user and no sign-in. Don't put it on the internet like that.
-- The admin page, invite codes and the Pro tier were built for a hosted setup with Clerk sign-in. There is no billing behind the Pro tier. In local mode the admin page works and invite codes are hidden.
+- The admin page, invite codes and the Pro tier were built for a hosted setup with Clerk sign-in. There is no billing behind the Pro tier. In local mode the admin page shows stats, users and activity, and invite codes are hidden.
 - I have not tested real OpenAI calls, Clerk sign-in, Postgres or Slack posting in this version. The tests and the demo use the embedded database and the demo model.
 - Editing the canvas needs a screen at least 768 pixels wide. On a phone you can open a workflow, run it and watch the run.
-- `pnpm test` runs the API tests: how the orchestrator picks the next step, run states, replay and compare, credential encryption, token and cost totals, the admin user list and the HTTP tool's address checks.
+- `pnpm test` runs the API tests: how the orchestrator picks the next step, run states, stopping a run, replay and compare, credential encryption, token and cost totals, the admin user list and the HTTP tool's address checks.
 
 ## Licence
 
