@@ -37,9 +37,10 @@ import {
   usePublishWorkflow,
   useListWorkflowVersions,
   getListWorkflowVersionsQueryKey,
-  getGetWorkflowQueryKey
+  getGetWorkflowQueryKey,
+  updateWorkflow,
 } from "@workspace/api-client-react";
-import type { WorkflowGraph as WorkflowInputGraph } from "@workspace/api-client-react";
+import type { Workflow, WorkflowGraph as WorkflowInputGraph } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -757,7 +758,9 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
           },
         },
         {
-          onSuccess: () => {
+          onSuccess: (saved) => {
+            // Reopening the workflow, or opening a run of it, reads this cache.
+            queryClient.setQueryData(getGetWorkflowQueryKey(workflowId), saved);
             lastSavedRef.current = payloadSnapshot;
             inFlightRef.current = false;
             if (pendingRef.current && pendingRef.current !== payloadSnapshot) {
@@ -789,7 +792,39 @@ function FlowCanvas({ workflowId }: { workflowId: string }) {
       }
     }, 600);
     return () => clearTimeout(timer);
-  }, [nodes, edges, ready, workflowId, workflow?.name, saveWorkflow, toast]);
+  }, [nodes, edges, ready, workflowId, workflow?.name, saveWorkflow, toast, queryClient]);
+
+  // Leaving the editor (back arrow, another page, closing the tab) must not
+  // drop an edit that is still waiting for the autosave timer.
+  const readyRef = useRef(false);
+  readyRef.current = ready;
+  const workflowNameRef = useRef("Workflow");
+  workflowNameRef.current = workflow?.name || "Workflow";
+  useEffect(() => {
+    const saveBeforeLeaving = (pageClosing: boolean) => {
+      if (!readyRef.current) return;
+      const { nodes: ns, edges: es } = latestGraphRef.current;
+      const snapshot = normalizeGraph({ nodes: ns as AgentForgeNode[], edges: es as Edge[] });
+      if (snapshot === lastSavedRef.current) return;
+      lastSavedRef.current = snapshot;
+      const graph = { nodes: ns, edges: es } as unknown as WorkflowInputGraph;
+      const key = getGetWorkflowQueryKey(workflowId);
+      queryClient.setQueryData<Workflow>(key, (old) => (old ? { ...old, graph } : old));
+      // keepalive lets the request outlive a closing tab, but caps the body
+      // at 64 KB, so it is only used when the page is going away.
+      updateWorkflow(workflowId, { name: workflowNameRef.current, graph }, { keepalive: pageClosing })
+        .then((saved) => queryClient.setQueryData(key, saved))
+        .catch(() => {
+          if (!pageClosing) toast({ title: "Auto-save failed", variant: "destructive" });
+        });
+    };
+    const onPageHide = () => saveBeforeLeaving(true);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      saveBeforeLeaving(false);
+    };
+  }, [workflowId, queryClient, toast]);
 
   const onDragStart = (event: React.DragEvent, nodeType: string) => {
     event.dataTransfer.setData('application/reactflow', nodeType);
