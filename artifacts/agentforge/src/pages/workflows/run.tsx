@@ -487,9 +487,9 @@ function RunView({ runId, workflowId }: { runId: string; workflowId: string }) {
               <Stat icon={Coins} label="Est. cost">
                 <AnimatedNumber value={cost} format={(n) => formatCost(n)} testId="run-cost" />
               </Stat>
+              {/* No "of N": the lead decides how many steps a run takes as it goes. */}
               <Stat icon={ListChecks} label="Steps done">
                 {doneSteps}
-                <span className="text-muted-foreground text-sm font-normal"> / {steps.length}</span>
               </Stat>
             </div>
             <div className="h-[320px] shrink-0 lg:h-auto lg:flex-1 lg:min-h-0 bg-zinc-50 relative" data-testid="run-canvas">
