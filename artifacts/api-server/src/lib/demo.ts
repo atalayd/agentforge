@@ -41,7 +41,7 @@ function pick<T>(items: readonly T[], seed: number, offset = 0): T {
 
 /** First line of the request, trimmed to something that reads as a topic. */
 export function topicOf(input: string): string {
-  const firstLine = input.trim().split(/\n/)[0] ?? "";
+  const firstLine = (input.trim().split(/\n/)[0] ?? "").replace(/^#+\s*/, "");
   const cleaned = firstLine
     .replace(/^(please\s+)?(write|research|summari[sz]e|find|draft|give me|tell me about)\s+(a\s+|an\s+|the\s+)?(short\s+)?(brief|summary|note)?\s*(on|about)?\s*/i, "")
     .replace(/[.?!]+$/, "")
@@ -55,21 +55,37 @@ export function topicOf(input: string): string {
   return cut.slice(0, cut.lastIndexOf(" ") > 30 ? cut.lastIndexOf(" ") : 60).trim();
 }
 
+/** "heat pumps" -> "Heat pumps", for the start of a title or sentence. */
+function asTitle(topic: string): string {
+  return topic.charAt(0).toUpperCase() + topic.slice(1);
+}
+
+/**
+ * "Heat pumps in Europe" -> "heat pumps in Europe", for the middle of a
+ * sentence. Only the first letter changes, and not at all for acronyms.
+ */
+function inSentence(topic: string): string {
+  if (/^[A-Z]{2}/.test(topic)) return topic;
+  return topic.charAt(0).toLowerCase() + topic.slice(1);
+}
+
+// Written to read correctly whatever the topic is, because the demo has no
+// idea what the topic means.
 const FINDINGS = [
-  "Most recent sources agree on the direction of change but disagree on its size.",
-  "The most quoted figure comes from a single industry survey of about 1,200 respondents.",
-  "Two of the sources are more than 18 months old and predate the latest pricing changes.",
-  "Adoption is uneven: large teams report it in production, smaller teams mostly in pilots.",
-  "Cost is the reason given most often for slowing down, ahead of skills and data quality.",
-  "Regulators have published guidance but no binding rules yet in most regions.",
-  "Case studies focus on time saved; very few measure error rates before and after.",
+  "Recent sources agree on the direction of change but not on its size.",
+  "The figure quoted most often comes from one survey of about 1,200 people.",
+  "Two of the sources are more than 18 months old, so their cost figures may be out of date.",
+  "Results vary more by region than by anything else the sources mention.",
+  "Cost is the concern the sources raise most often.",
+  "A few governments have published guidance. Binding rules are rare.",
+  "Most case studies report what went well. Few report what went wrong.",
 ] as const;
 
 const WATCH = [
-  "whether the survey numbers hold up in a second, independent study",
-  "how pricing moves over the next two quarters",
-  "what the first audits of production systems find",
-  "whether smaller teams move from pilots into production",
+  "whether the survey figures hold up in a second, independent study",
+  "how costs change over the next year",
+  "what the first independent reviews find",
+  "whether the early results hold up at a larger scale",
 ] as const;
 
 function bulletFindings(seed: number, count: number): string[] {
@@ -85,23 +101,37 @@ function researcherReply(input: string, seed: number): string {
   const topic = topicOf(input);
   const findings = bulletFindings(seed, 4);
   return [
-    `Research notes: ${topic}`,
+    `Research notes: ${asTitle(topic)}`,
     "",
     ...findings.map((f) => `- ${f}`),
     "",
-    `Gap: none of the sources compare results across more than one year, so trend claims about ${topic.toLowerCase()} should stay cautious.`,
+    "Gap: no source follows results for more than a year, so treat claims about long-term trends with care.",
   ].join("\n");
+}
+
+/** The researcher's bullets, when the request carries them along. */
+function notesIn(input: string): string[] {
+  const at = input.indexOf("Research notes:");
+  if (at < 0) return [];
+  return input
+    .slice(at)
+    .split("\n")
+    .filter((l) => l.startsWith("- "))
+    .map((l) => l.slice(2).trim());
 }
 
 function writerReply(input: string, seed: number): string {
   const topic = topicOf(input);
-  const [a, b] = bulletFindings(seed, 2);
+  // Use the researcher's notes when they were passed along, so the brief
+  // repeats what the notes say instead of inventing new findings.
+  const notes = notesIn(input);
+  const [a, b] = notes.length >= 2 ? notes : bulletFindings(seed, 2);
   return [
-    `${topic}: a one-page brief`,
+    `${asTitle(topic)}: a one-page brief`,
     "",
     `${a} ${b}`,
     "",
-    `For a team deciding what to do next, the useful reading is that the evidence is good enough to run a small, measured pilot and not yet good enough to plan a full rollout. Set a baseline before you start, so you can show the effect rather than describe it.`,
+    "Our reading: start with a small trial. The evidence is thin, so write down the starting figures first and compare them after three months.",
     "",
     `Worth watching: ${pick(WATCH, seed)}.`,
   ].join("\n");
@@ -112,15 +142,14 @@ function checkerReply(_input: string, seed: number): string {
   return [
     `Checked ${checked} claims against the research notes.`,
     `- ${checked - 1} are supported by at least two sources.`,
-    "- 1 rests on a single survey. Suggested wording: \"one industry survey found\" in place of \"studies show\".",
+    "- 1 rests on a single survey. Suggested wording: \"one survey found\" in place of \"studies show\".",
     "No numbers were changed. The brief is ready to send.",
   ].join("\n");
 }
 
-function summarizerReply(input: string, seed: number): string {
-  const topic = topicOf(input);
+function summarizerReply(_input: string, seed: number): string {
   return [
-    `- Decision: go ahead with ${topic.toLowerCase()} as a two-week trial, owned by the platform team.`,
+    "- Decision: the plan goes ahead once the blocker below is cleared.",
     `- Blocker: ${pick(["access to the staging data is still pending", "the budget sign-off is waiting on finance", "two reviewers are out until Monday"], seed)}.`,
     "- Next step: share a one-page plan in the channel by Thursday.",
   ].join("\n");
@@ -138,7 +167,7 @@ function synthesizerReply(input: string, seed: number): string {
   const topic = topicOf(input);
   const [a, b, c] = bulletFindings(seed, 3);
   return [
-    `${a} [1] ${b} [2] Taken together, the results suggest that ${topic.toLowerCase()} is worth a careful pilot, with the caveat that ${c.charAt(0).toLowerCase()}${c.slice(1)} [3]`,
+    `${a} [1] ${b} [2] Taken together, the sources support a small trial of ${inSentence(topic)}. One caveat: ${c.charAt(0).toLowerCase()}${c.slice(1)} [3]`,
     "",
     "Sources:",
     "[1] https://example.org/sample-source-1",
@@ -150,9 +179,9 @@ function synthesizerReply(input: string, seed: number): string {
 function assistantReply(input: string, seed: number): string {
   const topic = topicOf(input);
   return [
-    `Here is a first pass at ${topic.toLowerCase()}.`,
+    `Here is a first pass at ${inSentence(topic)}.`,
     "",
-    `${pick(FINDINGS, seed)} A sensible next step is to agree on one measure of success, try it on a small scope, and review the result after two weeks.`,
+    `${pick(FINDINGS, seed)} A good next step is to pick one measure of success and try it on a small scale for two weeks.`,
   ].join("\n");
 }
 
@@ -183,13 +212,13 @@ export function demoSearchResults(query: string): string {
   const topic = topicOf(query);
   const slug = topic.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "topic";
   const titles = [
-    `${topic}: what changed this year`,
-    `A practical guide to ${topic.toLowerCase()}`,
-    `Survey: how teams use ${topic.toLowerCase()} today`,
-    `${topic}, costs and trade-offs`,
+    `${asTitle(topic)}: what changed this year`,
+    `A practical guide to ${inSentence(topic)}`,
+    `Survey: what people report about ${inSentence(topic)}`,
+    `${asTitle(topic)}: costs and trade-offs`,
   ];
   return [
-    `# ${topic}`,
+    `# ${asTitle(topic)}`,
     "Results (sample data, demo mode):",
     ...titles.map((t, i) => `- ${t}. ${pick(FINDINGS, seed, i * 2)} (https://example.org/${slug}-${i + 1})`),
   ].join("\n");

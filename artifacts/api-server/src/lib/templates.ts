@@ -25,16 +25,16 @@ export interface WorkflowTemplate {
 
 const SLACK_BOT: WorkflowTemplate = {
   slug: "slack-thread-summarizer",
-  name: "Slack Thread Summarizer",
+  name: "Slack thread summary",
   category: "Slack",
-  tagline: "Pipe a long Slack thread in, get a 3-bullet summary posted back.",
+  tagline: "Turns a long Slack thread into three bullets and posts them back to Slack.",
   description:
-    "Send any text payload to the input. The summarizer agent condenses it into 3 bullet points, then posts the result to a Slack channel via your stored webhook credential.",
+    "Paste any text into the input. The summarizer agent cuts it to 3 bullet points and posts them to a Slack channel through the webhook you saved under Settings.",
   agents: [
     {
       key: "summarizer",
       spec: {
-        name: "Slack Summarizer",
+        name: "Slack summarizer",
         description: "Condenses long text into 3 actionable bullets.",
         role: "summarizer",
         systemPrompt:
@@ -94,16 +94,16 @@ const SLACK_BOT: WorkflowTemplate = {
 
 const INBOX_TRIAGE: WorkflowTemplate = {
   slug: "inbox-triage",
-  name: "Inbox Triage Classifier",
+  name: "Inbox triage",
   category: "Email",
-  tagline: "Drop in an email body, get a priority + suggested action label.",
+  tagline: "Reads an email and labels it: reply now, needs info, FYI or archive.",
   description:
-    "A classifier agent reads the email body and outputs one of: URGENT_REPLY, NEEDS_INFO, FYI, ARCHIVE. Pipe the result into your downstream automation (Zapier, Slack, your own webhook) via the HTTP node.",
+    "A classifier agent reads the email and answers with one label: URGENT_REPLY, NEEDS_INFO, FYI or ARCHIVE. Add an HTTP node to send that label on to Zapier, Slack or your own webhook.",
   agents: [
     {
       key: "triager",
       spec: {
-        name: "Inbox Triager",
+        name: "Inbox triager",
         description: "Classifies emails into action buckets.",
         role: "classifier",
         systemPrompt:
@@ -149,16 +149,16 @@ const INBOX_TRIAGE: WorkflowTemplate = {
 
 const WEB_RESEARCH: WorkflowTemplate = {
   slug: "web-research-brief",
-  name: "Web Research Brief",
+  name: "Web research brief",
   category: "Research",
-  tagline: "Topic in, fully-cited 1-paragraph brief out.",
+  tagline: "Searches the web for a topic and writes one paragraph with numbered sources.",
   description:
-    "Searches the web for the input topic via DuckDuckGo, then a research agent synthesizes the results into a single paragraph with inline source citations.",
+    "Searches DuckDuckGo for the topic, then a research agent writes one paragraph from the results with numbered sources.",
   agents: [
     {
       key: "researcher",
       spec: {
-        name: "Research Synthesizer",
+        name: "Research synthesizer",
         description: "Turns raw search results into a cited brief.",
         role: "researcher",
         systemPrompt:
@@ -269,43 +269,43 @@ const RESEARCH_TEAM: WorkflowTemplate = {
       {
         id: "input",
         type: "input",
-        position: { x: 0, y: 150 },
+        position: { x: 0, y: 140 },
         data: { label: "Topic", config: { exampleInput: "Heat pumps in cold climates" } },
       },
       {
         id: "lead",
         type: "orchestrator",
-        position: { x: 260, y: 150 },
+        position: { x: 260, y: 140 },
         data: { label: "Research lead", agentId: "agentKey:lead", maxIterations: 6 },
       },
       {
         id: "search",
         type: "tool",
-        position: { x: 560, y: -150 },
+        position: { x: 530, y: -160 },
         data: { label: "Find sources", tool: "web_search", config: {} },
       },
       {
         id: "researcher",
         type: "agent",
-        position: { x: 560, y: 40 },
+        position: { x: 530, y: 40 },
         data: { label: "Researcher", agentId: "agentKey:researcher" },
       },
       {
         id: "writer",
         type: "agent",
-        position: { x: 560, y: 250 },
+        position: { x: 530, y: 240 },
         data: { label: "Writer", agentId: "agentKey:writer" },
       },
       {
         id: "checker",
         type: "agent",
-        position: { x: 560, y: 460 },
+        position: { x: 530, y: 440 },
         data: { label: "Fact checker", agentId: "agentKey:checker" },
       },
       {
         id: "output",
         type: "output",
-        position: { x: 860, y: 150 },
+        position: { x: 800, y: 140 },
         data: { label: "Finished brief" },
       },
     ],
