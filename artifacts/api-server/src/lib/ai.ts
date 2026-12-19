@@ -148,6 +148,8 @@ export type ChatStreamOpts = {
   messages: ChatMessage[];
   maxCompletionTokens?: number;
   onUsage?: UsageSink;
+  /** Aborts the model call when the run is stopped. */
+  signal?: AbortSignal;
 };
 
 /** Streams a chat completion and yields text deltas. */
@@ -158,6 +160,7 @@ export async function* chatStream(opts: ChatStreamOpts): AsyncIterable<string> {
     await sleep(demoLatencyMs(user, 350));
     let streamed = "";
     for await (const piece of streamDemoText(reply)) {
+      if (opts.signal?.aborted) break;
       streamed += piece;
       yield piece;
     }
@@ -166,13 +169,16 @@ export async function* chatStream(opts: ChatStreamOpts): AsyncIterable<string> {
   }
 
   const messages = opts.messages as Parameters<typeof openai.chat.completions.create>[0]["messages"];
-  const stream = await openai.chat.completions.create({
-    model: opts.model,
-    max_completion_tokens: opts.maxCompletionTokens ?? 8192,
-    messages,
-    stream: true,
-    stream_options: { include_usage: true },
-  });
+  const stream = await openai.chat.completions.create(
+    {
+      model: opts.model,
+      max_completion_tokens: opts.maxCompletionTokens ?? 8192,
+      messages,
+      stream: true,
+      stream_options: { include_usage: true },
+    },
+    { signal: opts.signal },
+  );
   let streamedText = "";
   let usageIn = 0;
   let usageOut = 0;
@@ -196,11 +202,14 @@ export async function* chatStream(opts: ChatStreamOpts): AsyncIterable<string> {
   if (streamedText) return;
 
   // Some reasoning models return nothing when streamed; ask once more without streaming.
-  const completion = await openai.chat.completions.create({
-    model: opts.model,
-    max_completion_tokens: opts.maxCompletionTokens ?? 8192,
-    messages,
-  });
+  const completion = await openai.chat.completions.create(
+    {
+      model: opts.model,
+      max_completion_tokens: opts.maxCompletionTokens ?? 8192,
+      messages,
+    },
+    { signal: opts.signal },
+  );
   const text = completion.choices[0]?.message?.content ?? "";
   await reportUsage(
     opts.onUsage,
@@ -219,6 +228,7 @@ export type ChatCompleteOpts = {
   maxCompletionTokens?: number;
   responseFormat?: "json_object" | "text";
   onUsage?: UsageSink;
+  signal?: AbortSignal;
 };
 
 export type ChatCompleteResult = {
@@ -297,14 +307,17 @@ export async function chatComplete(opts: ChatCompleteOpts): Promise<ChatComplete
     return result;
   }
 
-  const completion = await openai.chat.completions.create({
-    model: opts.model,
-    max_completion_tokens: opts.maxCompletionTokens ?? 4096,
-    messages: opts.messages as Parameters<typeof openai.chat.completions.create>[0]["messages"],
-    ...(opts.tools ? { tools: opts.tools } : {}),
-    ...(opts.toolChoice ? { tool_choice: opts.toolChoice } : {}),
-    ...(opts.responseFormat ? { response_format: { type: opts.responseFormat } } : {}),
-  });
+  const completion = await openai.chat.completions.create(
+    {
+      model: opts.model,
+      max_completion_tokens: opts.maxCompletionTokens ?? 4096,
+      messages: opts.messages as Parameters<typeof openai.chat.completions.create>[0]["messages"],
+      ...(opts.tools ? { tools: opts.tools } : {}),
+      ...(opts.toolChoice ? { tool_choice: opts.toolChoice } : {}),
+      ...(opts.responseFormat ? { response_format: { type: opts.responseFormat } } : {}),
+    },
+    { signal: opts.signal },
+  );
   const choice = completion.choices[0]?.message;
   const toolCalls: ToolCall[] = (choice?.tool_calls ?? []).flatMap((tc) =>
     tc.type === "function"

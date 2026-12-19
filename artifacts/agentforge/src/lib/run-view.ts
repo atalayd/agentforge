@@ -8,13 +8,16 @@ import type { AgentForgeNode, AgentForgeNodeData, NodeStatus, RunEvent } from "@
 
 export type Usage = { inputTokens: number; outputTokens: number; costUsd: number };
 
+/** "stopped": the step was still going when the run was stopped or cut off. */
+export type StepStatus = NodeStatus | "stopped";
+
 export type StepItem = {
   kind: "step";
   key: string;
   nodeId: string;
   label: string;
   nodeType: string;
-  status: NodeStatus;
+  status: StepStatus;
   text: string;
   output: string | null;
   error: string | null;
@@ -74,10 +77,15 @@ export function isDemoRun(events: RunEvent[]): boolean {
   return events.some((ev) => ev.type === "run.started" && ev.data?.demo === true);
 }
 
+/**
+ * `runEnded` is for a run whose status says it is over even though its events
+ * do not: a stopped run records no closing event.
+ */
 export function buildCanvas(
   graphNodes: AgentForgeNode[],
   graphEdges: Edge[],
   events: RunEvent[],
+  runEnded = false,
 ): { nodes: AgentForgeNode[]; edges: Edge[] } {
   const data = new Map<string, AgentForgeNodeData>();
   for (const n of graphNodes) {
@@ -92,7 +100,7 @@ export function buildCanvas(
     for (const e of graphEdges) if (match(e)) edgeState.set(e.id, state);
   };
 
-  let ended = false;
+  let ended = runEnded;
   for (const ev of events) {
     const id = ev.nodeId ?? "";
     switch (ev.type) {
@@ -155,7 +163,7 @@ export function buildCanvas(
 }
 
 /** The readable step log: one entry per agent or tool call, plus routing notes. */
-export function buildLog(events: RunEvent[], labels: Map<string, string>): LogItem[] {
+export function buildLog(events: RunEvent[], labels: Map<string, string>, runEnded = false): LogItem[] {
   const items: LogItem[] = [];
   const open = new Map<string, number>();
   const labelOf = (id: string | null | undefined, fallback?: unknown) =>
@@ -205,6 +213,10 @@ export function buildLog(events: RunEvent[], labels: Map<string, string>): LogIt
         to: labelOf(str(ev.data?.toChildId), ev.data?.toChildLabel),
       });
     }
+  }
+  // A step still open when the run ended was cut short: nothing should spin.
+  if (runEnded || events.some(isTerminal)) {
+    for (const idx of open.values()) (items[idx] as StepItem).status = "stopped";
   }
   return items;
 }

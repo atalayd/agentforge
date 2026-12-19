@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db, migrateDatabase, runsTable, usersTable, workflowsTable, type Workflow } from "@workspace/db";
 import { setDemoDelayScale } from "../lib/ai";
 import { startRun } from "../lib/runStarter";
+import { executeWorkflow, loadRunEvents, stopRun } from "../lib/executor";
 import { createWorkflowFromTemplate, getTemplate, SAMPLE_TEMPLATE_SLUG } from "../lib/templates";
 import { waitForRunEnd } from "./helpers";
 
@@ -139,5 +140,43 @@ describe("a run of the sample workflow", () => {
     setDemoDelayScale(0);
     const row = await runRow(started.run.id);
     expect(row.status).toBe("cancelled");
+  });
+
+  it("makes no more steps or calls once the run is stopped", async () => {
+    setDemoDelayScale(0.2);
+    const [row] = await db
+      .insert(runsTable)
+      .values({ workflowId: sample.id, userId: USER, status: "running", input: "Stop me early", triggeredBy: "manual" })
+      .returning();
+    const done = executeWorkflow(row.id, sample, USER, "Stop me early");
+
+    // Stop while the researcher is writing, as the Stop button would.
+    const deadline = Date.now() + 10_000;
+    while (!(await loadRunEvents(row.id)).some((e) => e.type === "token" && e.nodeId === "researcher")) {
+      if (Date.now() > deadline) throw new Error("researcher never started");
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    await db.update(runsTable).set({ status: "cancelled", finishedAt: new Date() }).where(eq(runsTable.id, row.id));
+    stopRun(row.id);
+    const seenAtStop = (await loadRunEvents(row.id)).length;
+    await done;
+    setDemoDelayScale(0);
+
+    const events = await loadRunEvents(row.id);
+    // At most the event that was being written when Stop landed.
+    expect(events.length - seenAtStop).toBeLessThanOrEqual(1);
+    const started = events.filter((e) => e.type === "node.started").map((e) => e.nodeId);
+    expect(started).toContain("researcher");
+    expect(started).not.toContain("writer");
+    expect(events.some((e) => e.type === "run.finished" || e.type === "run.failed")).toBe(false);
+
+    const after = await runRow(row.id);
+    expect(after.status).toBe("cancelled");
+    // The calls made before the stop are counted, and the stored totals are
+    // the last ones the run page was sent.
+    const lastUsage = events.filter((e) => e.type === "usage").at(-1)?.data as { inputTokens: number; outputTokens: number };
+    expect(after.inputTokens).toBeGreaterThan(0);
+    expect(after.inputTokens).toBe(lastUsage.inputTokens);
+    expect(after.outputTokens).toBe(lastUsage.outputTokens);
   });
 });

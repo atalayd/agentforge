@@ -107,6 +107,15 @@ export default function PublicRun({ params }: { params: { token: string } }) {
     }));
     let s: CanvasState = { nodes: baseNodes, edges: baseEdges };
     for (const ev of data.events) s = applyEvent(s, ev);
+    // A stopped run records no closing event; nothing should look busy.
+    if (data.run.status !== "running") {
+      s = {
+        ...s,
+        nodes: s.nodes.map((n) =>
+          n.data.status === "running" ? { ...n, data: { ...n.data, status: "idle" as NodeStatus } } : n,
+        ),
+      };
+    }
     return s;
   }, [data]);
 
@@ -235,7 +244,13 @@ export default function PublicRun({ params }: { params: { token: string } }) {
             </section>
           )}
 
-          {run.error && (
+          {run.status === "cancelled" && (
+            <p className="text-sm text-muted-foreground" data-testid="public-run-stopped">
+              Stopped before it finished.
+            </p>
+          )}
+
+          {run.error && run.status !== "cancelled" && (
             <section>
               <h2 className="text-sm font-semibold uppercase tracking-wider text-red-500 mb-2">
                 Error

@@ -293,15 +293,20 @@ function RunView({ runId, workflowId }: { runId: string; workflowId: string }) {
 
   const replaying = replayCursor != null;
   const shown = replaying ? allEvents.slice(0, replayCursor) : allEvents;
+  // A stopped run has no closing event, so its status says when it is over.
+  const runEnded = !replaying && run != null && run.status !== "running";
 
   const graphNodes = useMemo(() => (workflow?.graph?.nodes ?? []) as AgentForgeNode[], [workflow?.graph]);
   const graphEdges = useMemo(() => (workflow?.graph?.edges ?? []) as Edge[], [workflow?.graph]);
-  const canvas = useMemo(() => buildCanvas(graphNodes, graphEdges, shown), [graphNodes, graphEdges, shown]);
+  const canvas = useMemo(
+    () => buildCanvas(graphNodes, graphEdges, shown, runEnded),
+    [graphNodes, graphEdges, shown, runEnded],
+  );
   const labels = useMemo(
     () => new Map(graphNodes.map((n) => [n.id, String(n.data?.label ?? n.id)])),
     [graphNodes],
   );
-  const log = useMemo(() => buildLog(shown, labels), [shown, labels]);
+  const log = useMemo(() => buildLog(shown, labels, runEnded), [shown, labels, runEnded]);
   const agentLookup = useMemo(() => agentLookupFrom(agents), [agents]);
 
   if (runLoading || workflowLoading) {

@@ -16,16 +16,21 @@ function StepCard({ step, now }: { step: StepItem; now: number }) {
   const [expanded, setExpanded] = useState(false);
   const Icon = step.nodeType === "tool" && /search/i.test(step.label) ? Search : (ICONS[step.nodeType] ?? TerminalSquare);
   const running = step.status === "running";
+  const stopped = step.status === "stopped";
   const isLead = step.nodeType === "orchestrator";
   const body = isLead
     ? running
       ? "Deciding who goes next."
-      : "Collected the team's work and answered."
+      : stopped
+        ? "Stopped before it answered."
+        : "Collected the team's work and answered."
     : step.text || step.output || "";
   const long = body.length > 420;
   const shown = long && !expanded ? `${body.slice(0, 420).trimEnd()}...` : body;
   const elapsed =
-    step.startedAt != null ? (step.finishedAt ?? (running ? now : step.startedAt)) - step.startedAt : null;
+    step.startedAt != null && !stopped
+      ? (step.finishedAt ?? (running ? now : step.startedAt)) - step.startedAt
+      : null;
 
   return (
     <div
@@ -42,6 +47,7 @@ function StepCard({ step, now }: { step: StepItem; now: number }) {
         <span className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground font-mono tabular-nums">
           {elapsed != null && seconds(elapsed)}
           {running && <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-500" />}
+          {stopped && <span className="font-sans">Stopped</span>}
           {step.status === "finished" && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />}
           {step.status === "error" && <XCircle className="h-3.5 w-3.5 text-destructive" />}
         </span>

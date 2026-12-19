@@ -39,6 +39,15 @@ type EmitFn = (
   data: Record<string, unknown>,
 ) => Promise<void>;
 
+// Runs executing in this process, so Stop can end them. The signal is checked
+// before every step and passed to model calls, so a stopped run makes no
+// further calls.
+const activeRuns = new Map<string, AbortController>();
+
+export function stopRun(runId: string): void {
+  activeRuns.get(runId)?.abort();
+}
+
 function topoOrder(nodes: WorkflowNode[], edges: WorkflowEdge[]): WorkflowNode[] {
   const inDeg = new Map<string, number>();
   const adj = new Map<string, string[]>();
@@ -105,6 +114,7 @@ async function runAgentNode(
   inputText: string,
   emit: EmitFn,
   onUsage: UsageSink,
+  signal: AbortSignal,
 ): Promise<string> {
   const messages = [
     {
@@ -121,14 +131,15 @@ async function runAgentNode(
 
   let full = "";
   try {
-    for await (const delta of chatStream({ model, messages, onUsage })) {
+    for await (const delta of chatStream({ model, messages, onUsage, signal })) {
       full += delta;
       await emit("token", node.id, { delta });
     }
   } catch (err) {
-    logger.error({ err, agentId: agent.id, model }, "Agent inference failed");
+    if (!signal.aborted) logger.error({ err, agentId: agent.id, model }, "Agent inference failed");
     throw err;
   }
+  signal.throwIfAborted();
 
   return full.trim();
 }
@@ -162,12 +173,13 @@ async function runOrchestratorNode(
   maxIterations: number,
   userId: string,
   onUsage: UsageSink,
+  signal: AbortSignal,
 ): Promise<{ output: string; claimed: Set<string> }> {
   const claimed = new Set<string>();
 
   if (children.length === 0) {
     // No children to route to — degrade to a normal agent call.
-    const out = await runAgentNode(node, agent, inputText, emit, onUsage);
+    const out = await runAgentNode(node, agent, inputText, emit, onUsage, signal);
     return { output: out, claimed };
   }
 
@@ -217,6 +229,7 @@ async function runOrchestratorNode(
   });
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
+    signal.throwIfAborted();
     await emit("orchestrator.iteration", node.id, {
       iteration: round + 1,
       maxIterations: MAX_ROUNDS,
@@ -228,6 +241,7 @@ async function runOrchestratorNode(
       tools,
       toolChoice: round === MAX_ROUNDS - 1 ? "none" : "auto",
       onUsage,
+      signal,
     });
 
     const toolCalls = completion.toolCalls;
@@ -250,6 +264,7 @@ async function runOrchestratorNode(
     });
 
     for (const call of toolCalls) {
+      signal.throwIfAborted();
       const child = fnNameToChild.get(call.function.name);
       if (!child) {
         messages.push({
@@ -288,7 +303,7 @@ async function runOrchestratorNode(
       });
       try {
         if (child.node.type === "agent" && child.agent) {
-          childOutput = await runAgentNode(child.node, child.agent, parsedInput, emit, onUsage);
+          childOutput = await runAgentNode(child.node, child.agent, parsedInput, emit, onUsage, signal);
         } else if (child.node.type === "tool") {
           const toolKind = (child.node.data?.tool as string | undefined) ?? "";
           childOutput = await runTool(toolKind, parsedInput, child.node.data?.config, userId);
@@ -298,6 +313,7 @@ async function runOrchestratorNode(
         outputs.set(child.node.id, childOutput);
         await emit("node.finished", child.node.id, { output: childOutput });
       } catch (err) {
+        signal.throwIfAborted();
         const msg = err instanceof Error ? err.message : String(err);
         await emit("node.error", child.node.id, { error: msg });
         childOutput = `[error: ${msg}]`;
@@ -326,8 +342,14 @@ export async function executeWorkflow(
   userId: string,
   input: string,
 ): Promise<void> {
+  const controller = new AbortController();
+  activeRuns.set(runId, controller);
+  const signal = controller.signal;
+
   let seq = 0;
   const emit: EmitFn = async (type, nodeId, data) => {
+    // A stopped run records nothing more, so a reload shows where it stopped.
+    if (signal.aborted) return;
     try {
       const [row] = await db
         .insert(runEventsTable)
@@ -354,7 +376,10 @@ export async function executeWorkflow(
   const claimedByOrchestrator = new Set<string>();
   const agentMap = new Map<string, Agent>();
   const usageAccum: UsageTotals = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
-  const onUsage = makeUsageSink(usageAccum, (t) => emit("usage", null, t));
+  const recordUsage = makeUsageSink(usageAccum, (t) => emit("usage", null, t));
+  // A call cut off by Stop reports nothing with a real key either, so the
+  // stored totals match the last totals the run page showed.
+  const onUsage: UsageSink = (u) => (signal.aborted ? undefined : recordUsage(u));
 
   let finalOutput = "";
   let failed = false;
@@ -384,6 +409,7 @@ export async function executeWorkflow(
     }
 
     for (const node of ordered) {
+      signal.throwIfAborted();
       // Skip nodes that an orchestrator has already executed via tool-call routing.
       if (claimedByOrchestrator.has(node.id)) continue;
 
@@ -438,7 +464,7 @@ export async function executeWorkflow(
           if (!agent) {
             throw new Error(`Agent ${agentId} not found`);
           }
-          nodeOutput = await runAgentNode(node, agent, nodeInput, emit, onUsage);
+          nodeOutput = await runAgentNode(node, agent, nodeInput, emit, onUsage, signal);
         } else if (node.type === "orchestrator") {
           const agentId = node.data?.agentId;
           if (!agentId) {
@@ -484,6 +510,7 @@ export async function executeWorkflow(
             maxIterations,
             userId,
             onUsage,
+            signal,
           );
           nodeOutput = result.output;
           // Children the orchestrator chose not to call stay idle: they belong
@@ -537,8 +564,7 @@ export async function executeWorkflow(
     try {
       // Status guard: only flip if still running. If a user cancelled mid-flight,
       // run.status is already 'cancelled' and we must not clobber it back to
-      // succeeded/failed. Token/cost columns get lost in that case — acceptable
-      // since the run was abandoned anyway.
+      // succeeded/failed.
       await db
         .update(runsTable)
         .set(patch)
@@ -557,6 +583,21 @@ export async function executeWorkflow(
       }
     }
   };
+
+  activeRuns.delete(runId);
+  if (signal.aborted) {
+    // Stop already marked the run cancelled and closed its stream. Keep what
+    // the calls made before the stop used, so the runs list shows it.
+    try {
+      await db
+        .update(runsTable)
+        .set(usagePatch)
+        .where(and(eq(runsTable.id, runId), eq(runsTable.status, "cancelled")));
+    } catch (err) {
+      logger.error({ err, runId }, "Could not save usage for a stopped run");
+    }
+    return;
+  }
 
   if (failed) {
     await safeUpdate({ status: "failed", error: errorMsg, finishedAt: new Date(), ...usagePatch });
