@@ -28,6 +28,10 @@ interface Workflow {
   name: string;
 }
 
+function countLabel(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
 async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${import.meta.env.BASE_URL}api${path}`, {
     credentials: "include",
@@ -156,8 +160,8 @@ export default function TemplatesPage() {
                     <div className="flex items-start justify-between mb-3">
                       <Badge variant="secondary">custom</Badge>
                       <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <span title="Nodes"><Zap className="h-3 w-3 inline mr-0.5" />{t.nodeCount}</span>
-                        <span title="Agents"><Sparkles className="h-3 w-3 inline mr-0.5" />{t.agents?.length ?? 0}</span>
+                        <span><Zap className="h-3 w-3 inline mr-0.5" aria-hidden />{countLabel(t.nodeCount, "node")}</span>
+                        <span><Sparkles className="h-3 w-3 inline mr-0.5" aria-hidden />{countLabel(t.agents?.length ?? 0, "agent")}</span>
                       </div>
                     </div>
                     <h3 className="font-semibold text-base mb-1">{t.name}</h3>
@@ -206,8 +210,8 @@ export default function TemplatesPage() {
                     <div className="flex items-start justify-between mb-3">
                       <Badge variant="secondary">{t.category}</Badge>
                       <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <span title="Nodes"><Zap className="h-3 w-3 inline mr-0.5" />{t.nodeCount}</span>
-                        <span title="Agents"><Sparkles className="h-3 w-3 inline mr-0.5" />{t.agentCount}</span>
+                        <span><Zap className="h-3 w-3 inline mr-0.5" aria-hidden />{countLabel(t.nodeCount, "node")}</span>
+                        <span><Sparkles className="h-3 w-3 inline mr-0.5" aria-hidden />{countLabel(t.agentCount, "agent")}</span>
                       </div>
                     </div>
                     <h3 className="font-semibold text-base mb-1">{t.name}</h3>
