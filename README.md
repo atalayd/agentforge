@@ -16,7 +16,7 @@ AgentForge is a visual editor for teams of AI agents. You draw the team on a can
 
 ## Try it in two minutes
 
-You need Node 22.9 or later and pnpm 10. You don't need an API key, an account or a database.
+You need Node 22.12 or later and pnpm 10. You don't need an API key, an account or a database.
 
 ```sh
 git clone https://github.com/atalayd/agentforge.git
@@ -27,7 +27,7 @@ pnpm dev
 
 Open http://localhost:5173. You land on the dashboard as a local user, with one sample workflow called Research brief. Open it, press Run, then Start run.
 
-With no OpenAI key, every agent answers with made-up sample text and the run page has a banner that says so. The routing, timing, token counts and cost estimate work the same way they would on a real run.
+With no OpenAI key, every agent answers with made-up sample text, web search returns example.org links, and the run page has a banner that says so. The timing, token counts and cost are simulated as well, so you can see how a run looks without paying for one.
 
 Your data is kept in `.local/pglite`. Delete that folder to start fresh.
 
@@ -45,28 +45,36 @@ flowchart LR
   EX --> DB[("Postgres, or embedded PGlite")]
 ```
 
-The executor walks the graph in order. An orchestrator node offers its connected agents and tools to the model as functions, and the model picks which one to call next, for a set number of rounds. Each step is saved as an event and pushed to the browser over server-sent events. A run you open next week replays from the same events.
+The executor walks the graph in order, starting from the Input node. An orchestrator node offers its connected agents and tools to the model as functions, and the model picks which one to call next, for a set number of rounds. Each step is saved as an event and pushed to the browser over server-sent events. Replay and compare read those saved events, so you can play an old run back step by step or set it beside another.
 
 ## Connect real services
 
 Copy `.env.example` to `.env` and fill in what you need. Restart `pnpm dev` after changing it.
 
 - `OPENAI_API_KEY` switches demo mode off and calls the real models. `OPENAI_BASE_URL` points it at Azure OpenAI or another compatible endpoint.
-- `DATABASE_URL` uses Postgres instead of the embedded database. Tables are created on start.
+- `DATABASE_URL` uses Postgres instead of the embedded database. Tables are created on start, so point it at an empty database the first time.
 - `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` and `VITE_CLERK_PUBLISHABLE_KEY` turn on sign-in with Clerk. `ADMIN_EMAILS` lists who gets the admin page.
 - `AGENTFORGE_ENCRYPTION_KEY` (64 hex characters) is required in production. In development a key file is created in `.local/`.
 
 Web search uses the DuckDuckGo instant answer API and needs no key. The Slack tool posts through an incoming webhook you save under Settings.
 
+A webhook trigger expects a JSON object and hands it to the workflow as text. Posting `{"topic": "Tidal power"}` makes that whole JSON string the run input.
+
 ## Good to know
 
+AgentForge is a working prototype. These are the limits I know about:
+
 - Steps run one at a time in graph order, even where two branches could run side by side.
-- Demo answers are canned text with your topic dropped in, and the sources they cite are example.org placeholders.
+- Stop marks a run as stopped right away, but the executor keeps working through the remaining steps in the background. With a real key, those model calls are still made and billed.
+- A past run is drawn on the workflow's current canvas. If you delete or move nodes after a run, its replay uses the new layout.
+- Nodes that no path from the Input node reaches are skipped, so a node you dropped and never connected does not run.
+- Demo answers are canned text with your topic dropped in. Two demo runs with the same input give the same text, so compare shows "Identical". Change the input to see a real difference.
 - The HTTP tool resolves every host and refuses private, loopback and cloud metadata addresses, on each redirect too. It still lets a model fetch URLs, so think before you open it to strangers.
 - Local mode has one user and no sign-in. Don't put it on the internet like that.
-- The admin page, invite codes and the Pro tier were built for a hosted setup with Clerk sign-in. In local mode the admin page works and invite codes are hidden.
+- The admin page, invite codes and the Pro tier were built for a hosted setup with Clerk sign-in. There is no billing behind the Pro tier. In local mode the admin page works and invite codes are hidden.
+- I have not tested real OpenAI calls, Clerk sign-in, Postgres or Slack posting in this version. The tests and the demo use the embedded database and the demo model.
 - Editing the canvas needs a screen at least 768 pixels wide. On a phone you can open a workflow, run it and watch the run.
-- `pnpm test` runs the API tests: how the orchestrator picks the next step, run states, replay and compare, credential encryption, token and cost totals, and the HTTP tool's address checks.
+- `pnpm test` runs the API tests: how the orchestrator picks the next step, run states, replay and compare, credential encryption, token and cost totals, the admin user list and the HTTP tool's address checks.
 
 ## Licence
 
