@@ -42,6 +42,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { Redirect } from "wouter";
 import { StatusPill, triggerText } from "@/components/run/StatusPill";
+import { useServerStatus } from "@/lib/server-status";
 
 interface AdminUser {
   id: string;
@@ -142,7 +143,7 @@ function StatCard({ label, value, hint }: { label: string; value: number | strin
   );
 }
 
-function StatsTab() {
+function StatsTab({ invitesShown }: { invitesShown: boolean }) {
   const { toast } = useToast();
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -170,7 +171,7 @@ function StatsTab() {
         <StatCard label="Total users" value={stats.users} hint={`${stats.signups7d} new in 7d`} />
         <StatCard label="Pro users" value={stats.activeProUsers} hint={`${stats.proUsers} permanent`} />
         <StatCard label="Banned" value={stats.bannedUsers} />
-        <StatCard label="Invite codes" value={stats.invites} />
+        {invitesShown && <StatCard label="Invite codes" value={stats.invites} />}
         <StatCard label="Agents" value={stats.agents} />
         <StatCard label="Workflows" value={stats.workflows} />
         <StatCard label="Runs (all time)" value={stats.runs} />
@@ -724,6 +725,8 @@ function ActivityTab() {
 export default function AdminPage() {
   const { data: me, isLoading } = useGetMe();
   const tab = useMemo(() => "stats", []);
+  // Invite codes only make sense with real sign-in; a local install has one user.
+  const invitesShown = useServerStatus().data?.auth === "clerk";
 
   if (isLoading) {
     return <div className="p-8 text-sm text-muted-foreground">Loading…</div>;
@@ -745,18 +748,22 @@ export default function AdminPage() {
                 {me.email ?? "admin"}
               </Badge>
             </div>
-            <p className="text-muted-foreground mt-1">Accounts, promo codes and activity across every user.</p>
+            <p className="text-muted-foreground mt-1">
+              {invitesShown ? "Accounts, promo codes and activity across every user." : "Accounts and activity across every user."}
+            </p>
           </div>
           <Tabs defaultValue={tab} className="w-full">
             <TabsList className="mb-4 max-w-full overflow-x-auto justify-start">
               <TabsTrigger value="stats" data-testid="tab-stats"><BarChart3 className="h-4 w-4 mr-1" /> Stats</TabsTrigger>
               <TabsTrigger value="users" data-testid="tab-users"><UsersIcon className="h-4 w-4 mr-1" /> Users</TabsTrigger>
-              <TabsTrigger value="invites" data-testid="tab-invites"><Gift className="h-4 w-4 mr-1" /> Promo codes</TabsTrigger>
+              {invitesShown && (
+                <TabsTrigger value="invites" data-testid="tab-invites"><Gift className="h-4 w-4 mr-1" /> Promo codes</TabsTrigger>
+              )}
               <TabsTrigger value="activity" data-testid="tab-activity"><Activity className="h-4 w-4 mr-1" /> Activity</TabsTrigger>
             </TabsList>
-            <TabsContent value="stats"><StatsTab /></TabsContent>
+            <TabsContent value="stats"><StatsTab invitesShown={invitesShown} /></TabsContent>
             <TabsContent value="users"><UsersTab /></TabsContent>
-            <TabsContent value="invites"><InvitesTab /></TabsContent>
+            {invitesShown && <TabsContent value="invites"><InvitesTab /></TabsContent>}
             <TabsContent value="activity"><ActivityTab /></TabsContent>
           </Tabs>
         </div>
