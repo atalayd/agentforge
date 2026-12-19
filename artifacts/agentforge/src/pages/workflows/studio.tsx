@@ -77,7 +77,6 @@ export interface AgentForgeNodeData extends Record<string, unknown> {
   config?: Record<string, unknown>;
   status?: NodeStatus;
   tokens?: string;
-  tokenCount?: number;
   /** For orchestrator nodes: label of the child currently being invoked. */
   routedChildLabel?: string;
   /** For orchestrator nodes: current iteration / max iterations during a run. */
@@ -173,7 +172,7 @@ function CustomNode({ icon, title, data, bg }: CustomNodeProps) {
             data-testid="canvas-node-token-stream"
             className="mt-1 rounded border border-orange-500/30 bg-orange-500/5 p-1.5 font-mono text-[12px] leading-snug text-orange-700 dark:text-orange-300 max-h-16 overflow-hidden break-words"
           >
-            <span key={data.tokenCount ?? 0} className="af-token-stream inline">{tail}</span>
+            <span className="af-token-stream inline">{tail}</span>
             {isRunning && <span className="af-cursor" />}
           </div>
         )}
