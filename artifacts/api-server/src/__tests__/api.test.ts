@@ -3,6 +3,7 @@ import type { Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrateDatabase } from "@workspace/db";
 import { setDemoDelayScale } from "../lib/ai";
+import { loadRunEvents } from "../lib/executor";
 import app from "../app";
 import { waitForRunEnd } from "./helpers";
 
@@ -140,5 +141,28 @@ describe("replay and compare", () => {
     const id = runs.json[0].id;
     const res = await call<{ error: string }>("GET", `/workflows/${wf.id}/runs/${id}/diff/${id}`);
     expect(res.status).toBe(400);
+  });
+
+  it("shows the cut-off steps of a stopped run as stopped, not running", async () => {
+    const [wf] = (await call<Array<{ id: string }>>("GET", "/workflows")).json;
+    const done = await call<Run>("POST", `/workflows/${wf.id}/runs`, { input: "Night trains in Europe" });
+    await waitForRunEnd(done.json.id);
+
+    setDemoDelayScale(0.2);
+    const stopped = await call<Run>("POST", `/workflows/${wf.id}/runs`, { input: "Night trains in Europe" });
+    // Stop while the researcher is writing, as the Stop button would.
+    const deadline = Date.now() + 10_000;
+    while (!(await loadRunEvents(stopped.json.id)).some((e) => e.type === "token" && e.nodeId === "researcher")) {
+      if (Date.now() > deadline) throw new Error("researcher never started");
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect((await call("POST", `/runs/${stopped.json.id}/cancel`)).status).toBe(200);
+    setDemoDelayScale(0);
+
+    const diff = await call<{ nodes: DiffNode[] }>("GET", `/workflows/${wf.id}/runs/${stopped.json.id}/diff/${done.json.id}`);
+    expect(diff.status).toBe(200);
+    const status = Object.fromEntries(diff.json.nodes.map((n) => [n.nodeId, n.a.status]));
+    expect(status).toMatchObject({ input: "finished", lead: "stopped", researcher: "stopped", writer: "idle", output: "idle" });
+    expect(Object.values(status)).not.toContain("running");
   });
 });

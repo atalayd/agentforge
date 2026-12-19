@@ -321,6 +321,7 @@ export const RunDiffNodeSummaryStatus = {
   running: "running",
   finished: "finished",
   error: "error",
+  stopped: "stopped",
 } as const;
 
 export interface RunDiffNodeSummary {

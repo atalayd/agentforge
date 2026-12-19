@@ -868,7 +868,7 @@ components:
         durationMs: { type: integer, nullable: true }
         status:
           type: string
-          enum: [idle, running, finished, error]
+          enum: [idle, running, finished, error, stopped]
         input: {}
         output: {}
         error: { type: string, nullable: true }

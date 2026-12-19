@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Card } from "@/components/ui/card";
 import { StatusPill, formatSeconds, triggerText } from "@/components/run/StatusPill";
 
-type NodeStatus = "idle" | "running" | "finished" | "error";
+type NodeStatus = "idle" | "running" | "finished" | "error" | "stopped";
 
 interface NodeSummary {
   startedAt: string | null;

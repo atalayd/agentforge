@@ -11,6 +11,7 @@ const STYLE: Record<string, string> = {
   failed: "bg-red-100 text-red-700 border-red-200",
   error: "bg-red-100 text-red-700 border-red-200",
   cancelled: "bg-zinc-100 text-zinc-600 border-zinc-200",
+  stopped: "bg-zinc-100 text-zinc-600 border-zinc-200",
   idle: "bg-zinc-100 text-zinc-600 border-zinc-200",
 };
 
@@ -22,6 +23,7 @@ const TEXT: Record<string, string> = {
   failed: "Failed",
   error: "Failed",
   cancelled: "Stopped",
+  stopped: "Stopped",
   idle: "Did not run",
 };
 
