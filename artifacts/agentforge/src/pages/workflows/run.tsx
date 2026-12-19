@@ -130,7 +130,16 @@ function ShareButton({ runId }: { runId: string }) {
 
   if (!url) {
     return (
-      <Button variant="outline" size="sm" onClick={share} disabled={busy} data-testid="share-button" className="gap-1.5">
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={share}
+        disabled={busy}
+        data-testid="share-button"
+        className="gap-1.5"
+        aria-label="Share a read-only link"
+        title="Share a read-only link"
+      >
         <Share2 className="h-4 w-4" />
         <span className="hidden sm:inline">{busy ? "Sharing..." : "Share"}</span>
       </Button>
@@ -139,7 +148,14 @@ function ShareButton({ runId }: { runId: string }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" className="gap-1.5" data-testid="share-button">
+        <Button
+          variant="outline"
+          size="sm"
+          className="gap-1.5"
+          data-testid="share-button"
+          aria-label="Shared link options"
+          title="Shared link options"
+        >
           {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Share2 className="h-4 w-4" />}
           <span className="hidden sm:inline">Shared</span>
         </Button>
@@ -175,7 +191,14 @@ function CompareMenu({ runId, workflowId }: { runId: string; workflowId: string 
   return (
     <DropdownMenu onOpenChange={(open) => open && load()}>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" data-testid="compare-button" className="gap-1.5">
+        <Button
+          variant="outline"
+          size="sm"
+          data-testid="compare-button"
+          className="gap-1.5"
+          aria-label="Compare with another run"
+          title="Compare with another run"
+        >
           <GitCompare className="h-4 w-4" />
           <span className="hidden sm:inline">Compare</span>
         </Button>
