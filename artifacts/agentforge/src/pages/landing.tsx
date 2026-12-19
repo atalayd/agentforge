@@ -506,10 +506,10 @@ export default function Landing() {
               variants={fadeUp}
               className="mt-8 text-[clamp(2.75rem,8vw,6.5rem)] font-bold tracking-[-0.045em] leading-[0.95] text-white"
             >
-              Design AI agents.
+              Your AI agents
               <br />
               <span className="bg-clip-text text-transparent bg-gradient-to-br from-orange-300 via-orange-500 to-fuchsia-500">
-                Wire them together.
+                on one canvas
               </span>
             </motion.h1>
 
@@ -517,8 +517,8 @@ export default function Landing() {
               variants={fadeUp}
               className="mt-8 max-w-2xl text-lg lg:text-xl text-zinc-400 leading-relaxed"
             >
-              Put an orchestrator, its agents and their tools on one canvas,
-              press Run, and watch the work pass from one to the next.
+              Connect an orchestrator to its agents and their tools, press
+              Run, and watch the work pass from one to the next.
             </motion.p>
 
             <motion.div
@@ -732,15 +732,15 @@ export default function Landing() {
               />
               <div className="relative">
                 <h2 className="text-4xl lg:text-6xl font-bold tracking-tight text-white">
-                  Build a workflow
+                  Start with the
                   <br />
                   <span className="bg-clip-text text-transparent bg-gradient-to-br from-orange-300 to-fuchsia-400">
-                    and run it today.
+                    sample workflow
                   </span>
                 </h2>
                 <p className="mt-6 max-w-xl mx-auto text-lg text-zinc-400">
-                  Sign up and you start with a sample workflow you can run
-                  straight away.
+                  A new account comes with a research workflow you can run
+                  straight away and then change to suit your own work.
                 </p>
                 <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
                   <MagneticCTA href="/sign-up" testId="footer-cta-primary">

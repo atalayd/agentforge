@@ -13,7 +13,7 @@ export default function NotFound() {
             <h1 className="text-2xl font-bold text-gray-900">Page not found</h1>
           </div>
           <p className="mt-2 text-sm text-gray-600">
-            Nothing lives at this address. It may have been deleted, or the link is off by a character.
+            There is no page at this address. Check the link, or go back to the dashboard.
           </p>
           <Button asChild className="mt-5">
             <Link href="/dashboard">Back to the dashboard</Link>
