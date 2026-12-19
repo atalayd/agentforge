@@ -78,6 +78,30 @@ describe("missing things", () => {
   });
 });
 
+describe("saving a graph", () => {
+  it("drops the canvas's selection and size state, so versions only show real edits", async () => {
+    type Graph = { nodes: Array<Record<string, unknown>>; edges: Array<Record<string, unknown>> };
+    const created = await call<{ id: string }>("POST", "/workflows", { name: "UI state check" });
+    const input = { id: "input", type: "input", position: { x: 0, y: 0 }, data: { label: "Topic" } };
+    const output = { id: "output", type: "output", position: { x: 300, y: 0 }, data: { label: "Answer" } };
+    const edge = { id: "e1", source: "input", target: "output", markerEnd: { type: "arrowclosed" } };
+    const graph = {
+      nodes: [{ ...input, selected: true, dragging: false, measured: { width: 200, height: 80 } }, output],
+      edges: [{ ...edge, selected: true }],
+    };
+    const saved = await call<{ graph: Graph }>("PATCH", `/workflows/${created.json.id}`, { graph });
+    expect(saved.status).toBe(200);
+    expect(saved.json.graph).toEqual({ nodes: [input, output], edges: [edge] });
+
+    const published = await call<{ graph: Graph }>("POST", `/workflows/${created.json.id}/publish`);
+    expect(published.status).toBe(201);
+    expect(published.json.graph).toEqual({ nodes: [input, output], edges: [edge] });
+
+    // The compare tests below expect the sample workflow to be the only one.
+    expect((await call("DELETE", `/workflows/${created.json.id}`)).status).toBeLessThan(300);
+  });
+});
+
 describe("replay and compare", () => {
   it("re-runs a past run with the same input and compares the two", async () => {
     const [wf] = (await call<Array<{ id: string }>>("GET", "/workflows")).json;

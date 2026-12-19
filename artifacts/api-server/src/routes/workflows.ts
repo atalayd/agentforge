@@ -15,6 +15,28 @@ const router: IRouter = Router();
 
 const emptyGraph: WorkflowGraph = { nodes: [], edges: [] };
 
+// React Flow keeps selection, drag and measured size on each node. They are
+// screen state, so they are dropped before a graph is stored. Otherwise a
+// click on a node would show up as a change in the version history.
+const NODE_UI_KEYS = ["selected", "dragging", "measured", "resizing", "positionAbsolute"];
+const EDGE_UI_KEYS = ["selected"];
+
+function withoutKeys<T>(item: T, keys: string[]): T {
+  if (!item || typeof item !== "object") return item;
+  const copy = { ...(item as Record<string, unknown>) };
+  for (const k of keys) delete copy[k];
+  return copy as T;
+}
+
+function graphFromBody(raw: { nodes?: unknown; edges?: unknown }): WorkflowGraph {
+  const nodes = Array.isArray(raw.nodes) ? (raw.nodes as WorkflowGraph["nodes"]) : [];
+  const edges = Array.isArray(raw.edges) ? (raw.edges as WorkflowGraph["edges"]) : [];
+  return {
+    nodes: nodes.map((n) => withoutKeys(n, NODE_UI_KEYS)),
+    edges: edges.map((e) => withoutKeys(e, EDGE_UI_KEYS)),
+  };
+}
+
 router.get("/workflows", requireAuth, async (req, res): Promise<void> => {
   const rows = await db
     .select()
@@ -31,12 +53,7 @@ router.post("/workflows", requireAuth, async (req, res): Promise<void> => {
     return;
   }
   const graph: WorkflowGraph =
-    body.graph && typeof body.graph === "object"
-      ? {
-          nodes: Array.isArray(body.graph.nodes) ? body.graph.nodes : [],
-          edges: Array.isArray(body.graph.edges) ? body.graph.edges : [],
-        }
-      : emptyGraph;
+    body.graph && typeof body.graph === "object" ? graphFromBody(body.graph) : emptyGraph;
   const [row] = await db
     .insert(workflowsTable)
     .values({
@@ -84,10 +101,7 @@ router.patch("/workflows/:id", requireAuth, async (req, res): Promise<void> => {
   if (typeof body.name === "string") update.name = body.name;
   if (typeof body.description === "string") update.description = body.description;
   if (body.graph && typeof body.graph === "object") {
-    update.graph = {
-      nodes: Array.isArray(body.graph.nodes) ? body.graph.nodes : [],
-      edges: Array.isArray(body.graph.edges) ? body.graph.edges : [],
-    } satisfies WorkflowGraph;
+    update.graph = graphFromBody(body.graph);
   }
   // Tags are normalised to a deduped, trimmed string[] of at most 12 entries
   // and 32 chars each — guards against the UI accidentally sending massive
@@ -210,7 +224,8 @@ router.post("/workflows/:id/publish", requireAuth, async (req, res): Promise<voi
           version: nextVersion,
           name: wf.name,
           description: wf.description,
-          graph: wf.graph,
+          // A draft saved before UI state was stripped still carries it.
+          graph: graphFromBody(wf.graph),
           publishedBy: userId,
         })
         .returning();

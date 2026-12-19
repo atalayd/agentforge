@@ -1362,8 +1362,16 @@ function sortKeys(value: unknown): unknown {
   return value;
 }
 
+// The draft comes from the live canvas, so it carries the same UI state the
+// server strips on save. Leaving it in would show fields no version has.
+function withoutUiState<T extends object>(item: T, keys: string[]): Partial<T> {
+  return Object.fromEntries(Object.entries(item).filter(([k]) => !keys.includes(k))) as Partial<T>;
+}
+
 function graphJson(graph: { nodes: AgentForgeNode[]; edges: Edge[] }): string {
-  return JSON.stringify({ nodes: sortKeys(graph.nodes), edges: sortKeys(graph.edges) }, null, 2);
+  const nodes = graph.nodes.map((n) => withoutUiState(n, ["selected", "dragging", "measured", "resizing", "positionAbsolute"]));
+  const edges = graph.edges.map((e) => withoutUiState(e, ["selected"]));
+  return JSON.stringify({ nodes: sortKeys(nodes), edges: sortKeys(edges) }, null, 2);
 }
 
 interface VersionEntry {
