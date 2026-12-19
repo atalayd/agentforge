@@ -375,7 +375,7 @@ export default function SettingsPage() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <div className="flex-1 overflow-auto p-4 md:p-8">
-        <div className="max-w-3xl mx-auto">
+        <div className="max-w-6xl mx-auto">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
             <div className="min-w-0">
               <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Settings</h1>

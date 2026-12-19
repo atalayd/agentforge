@@ -137,7 +137,7 @@ export default function TemplatesPage() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <div className="flex-1 overflow-auto p-4 md:p-8">
-        <div className="max-w-5xl mx-auto space-y-10">
+        <div className="max-w-6xl mx-auto space-y-10">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Templates</h1>
             <p className="text-muted-foreground mt-1">
