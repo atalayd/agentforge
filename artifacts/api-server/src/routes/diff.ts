@@ -186,6 +186,7 @@ router.get(
         createdAt: runA.createdAt,
         finishedAt: runA.finishedAt,
         triggeredBy: runA.triggeredBy,
+        forkedFromRunId: runA.forkedFromRunId,
       },
       runB: {
         id: runB.id,
@@ -196,8 +197,12 @@ router.get(
         createdAt: runB.createdAt,
         finishedAt: runB.finishedAt,
         triggeredBy: runB.triggeredBy,
+        forkedFromRunId: runB.forkedFromRunId,
       },
       nodes: perNode,
+      demo: [...eventsA, ...eventsB].some(
+        (e) => e.type === "run.started" && (e.data as { demo?: unknown } | null)?.demo === true,
+      ),
     });
   },
 );

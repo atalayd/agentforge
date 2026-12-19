@@ -71,6 +71,28 @@ function topoOrder(nodes: WorkflowNode[], edges: WorkflowEdge[]): WorkflowNode[]
   return order;
 }
 
+/**
+ * Ids of the nodes a path from an Input node reaches. A node dropped on the
+ * canvas and never wired up should not run (an unconnected Slack node would
+ * post). Graphs without an Input node keep the old rule: everything runs.
+ */
+export function reachableFromInput(nodes: WorkflowNode[], edges: WorkflowEdge[]): Set<string> {
+  const starts = nodes.filter((n) => n.type === "input").map((n) => n.id);
+  if (starts.length === 0) return new Set(nodes.map((n) => n.id));
+  const seen = new Set(starts);
+  const queue = [...starts];
+  while (queue.length) {
+    const id = queue.shift()!;
+    for (const e of edges) {
+      if (e.source === id && !seen.has(e.target)) {
+        seen.add(e.target);
+        queue.push(e.target);
+      }
+    }
+  }
+  return seen;
+}
+
 function safeFnName(s: string): string {
   // OpenAI tool names must match ^[a-zA-Z0-9_-]+$
   const cleaned = s.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 60);
@@ -261,6 +283,8 @@ async function runOrchestratorNode(
         label: child.node.data?.label,
         input: parsedInput,
         viaOrchestrator: node.id,
+        // Saved so a past run shows the model it used, even after the agent changes.
+        model: child.agent ? child.agent.model || "gpt-5-mini" : undefined,
       });
       try {
         if (child.node.type === "agent" && child.agent) {
@@ -341,7 +365,8 @@ export async function executeWorkflow(
     // Anything that can throw before/inside the loop must live inside this
     // try so the run is properly marked failed and terminal events fire —
     // otherwise the run is stuck in `running` forever (e.g. cyclic graph).
-    ordered = topoOrder(nodes, edges);
+    const reachable = reachableFromInput(nodes, edges);
+    ordered = topoOrder(nodes, edges).filter((n) => reachable.has(n.id));
 
     // Pre-load all agents referenced
     const agentIds = Array.from(
@@ -383,10 +408,12 @@ export async function executeWorkflow(
         nodeInput = parts.join("\n\n").trim() || input;
       }
 
+      const nodeAgent = node.data?.agentId ? agentMap.get(node.data.agentId) : undefined;
       await emit("node.started", node.id, {
         type: node.type,
         label: node.data?.label,
         input: nodeInput,
+        model: nodeAgent ? nodeAgent.model || "gpt-5-mini" : undefined,
       });
 
       try {

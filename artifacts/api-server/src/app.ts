@@ -1,4 +1,4 @@
-import express, { type Express } from "express";
+import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
 import { clerkMiddleware } from "@clerk/express";
@@ -83,5 +83,29 @@ if (authMode === "clerk") {
 app.use(auditMiddleware);
 
 app.use("/api", router);
+
+app.use("/api", (_req: Request, res: Response) => {
+  res.status(404).json({ error: "Not found" });
+});
+
+// Postgres raises 22P02 when an id in the URL is not a valid uuid. To the
+// caller that is the same as an id that does not exist.
+function pgErrorCode(err: unknown): string | undefined {
+  for (let e: unknown = err; e && typeof e === "object"; e = (e as { cause?: unknown }).cause) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === "string") return code;
+  }
+  return undefined;
+}
+
+app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
+  if (res.headersSent) return next(err);
+  if (pgErrorCode(err) === "22P02") {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
+  req.log.error({ err }, "Unhandled error");
+  res.status(500).json({ error: "Something went wrong on the server" });
+});
 
 export default app;

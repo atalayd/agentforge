@@ -94,10 +94,13 @@ router.get("/admin/users", async (req, res): Promise<void> => {
       bannedAt: usersTable.bannedAt,
       features: usersTable.features,
       createdAt: usersTable.createdAt,
-      agentCount: sql<number>`(select count(*)::int from ${agentsTable} where ${agentsTable.userId} = ${usersTable.id})`,
-      workflowCount: sql<number>`(select count(*)::int from ${workflowsTable} where ${workflowsTable.userId} = ${usersTable.id})`,
-      runCount: sql<number>`(select count(*)::int from ${runsTable} where ${runsTable.userId} = ${usersTable.id})`,
-      lastRunAt: sql<string | null>`(select max(${runsTable.createdAt}) from ${runsTable} where ${runsTable.userId} = ${usersTable.id})`,
+      // Drizzle leaves column names unqualified inside sql``, so a bare
+      // "id" here would mean agents.id. The aliases keep the outer
+      // users.id reference correct.
+      agentCount: sql<number>`(select count(*)::int from ${agentsTable} a where a.user_id = ${usersTable}.id)`,
+      workflowCount: sql<number>`(select count(*)::int from ${workflowsTable} w where w.user_id = ${usersTable}.id)`,
+      runCount: sql<number>`(select count(*)::int from ${runsTable} r where r.user_id = ${usersTable}.id)`,
+      lastRunAt: sql<string | null>`(select max(r.created_at) from ${runsTable} r where r.user_id = ${usersTable}.id)`,
     })
     .from(usersTable)
     .where(where)

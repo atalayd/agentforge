@@ -48,6 +48,9 @@ describe("a run of the sample workflow", () => {
     for (const e of events.filter((ev) => ev.type === "node.started")) {
       expect((e.data as { input?: unknown }).input).toEqual(expect.any(String));
     }
+    // Each agent step records its model, so the run still shows it after the agent changes.
+    const writer = events.find((e) => e.type === "node.started" && e.nodeId === "writer");
+    expect((writer?.data as { model?: unknown }).model).toBe("gpt-5-mini");
   });
 
   it("stores the same token and cost totals the run view counted up to", async () => {
@@ -93,6 +96,28 @@ describe("a run of the sample workflow", () => {
     expect(row.status).toBe("failed");
     expect(row.error).toBeTruthy();
     expect(events.at(-1)?.type).toBe("run.failed");
+  });
+
+  it("leaves nodes that no path from the input reaches alone", async () => {
+    const [wf] = await db
+      .insert(workflowsTable)
+      .values({
+        userId: USER,
+        name: "Stray tool",
+        graph: {
+          ...sample.graph,
+          nodes: [
+            ...sample.graph.nodes,
+            { id: "stray", type: "tool", position: { x: 0, y: 600 }, data: { label: "Stray search", tool: "web_search", config: {} } },
+          ],
+        },
+      })
+      .returning();
+    const started = await startRun({ workflow: wf, userId: USER, input: "Heat pumps in cold climates", triggeredBy: "manual" });
+    if (!started.ok) throw new Error(started.error);
+    const events = await waitForRunEnd(started.run.id);
+    expect(events.at(-1)?.type).toBe("run.finished");
+    expect(events.filter((e) => e.nodeId === "stray")).toEqual([]);
   });
 
   it("refuses to start a graph that cannot run", async () => {

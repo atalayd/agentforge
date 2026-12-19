@@ -47,6 +47,35 @@ describe("local single-user mode", () => {
     const workflows = await call<Array<{ name: string }>>("GET", "/workflows");
     expect(workflows.json.map((w) => w.name)).toEqual(["Research brief"]);
   });
+
+  it("lists the local user on the admin page with their counts", async () => {
+    const res = await call<Array<{ id: string; agentCount: number; workflowCount: number; runCount: number }>>(
+      "GET",
+      "/admin/users?limit=100",
+    );
+    expect(res.status).toBe(200);
+    expect(res.json).toHaveLength(1);
+    expect(res.json[0]).toMatchObject({ id: "local-user", workflowCount: 1 });
+    expect(res.json[0].agentCount).toBeGreaterThan(0);
+    for (const path of ["/admin/stats", "/admin/runs", "/admin/audit", "/admin/invites"]) {
+      expect((await call("GET", path)).status, path).toBe(200);
+    }
+  });
+});
+
+describe("missing things", () => {
+  it("answers 404 in JSON for ids that are not uuids, unknown uuids and unknown paths", async () => {
+    for (const path of [
+      "/workflows/does-not-exist",
+      "/workflows/00000000-0000-4000-8000-000000000000",
+      "/runs/not-a-run",
+      "/no-such-endpoint",
+    ]) {
+      const res = await call<{ error: string }>("GET", path);
+      expect(res.status, path).toBe(404);
+      expect(typeof res.json.error, path).toBe("string");
+    }
+  });
 });
 
 describe("replay and compare", () => {
@@ -61,6 +90,10 @@ describe("replay and compare", () => {
     expect(again.json.input).toBe("Night trains in Europe");
     expect(again.json.forkedFromRunId).toBe(first.json.id);
     await waitForRunEnd(again.json.id);
+    // The audit row is written after the response, so give it a moment.
+    await new Promise((r) => setTimeout(r, 50));
+    const audit = await call<Array<{ action: string; resourceId: string | null }>>("GET", "/me/audit");
+    expect(audit.json.some((a) => a.action === "run.start" && a.resourceId === again.json.id)).toBe(true);
 
     const same = await call<{ nodes: DiffNode[] }>("GET", `/workflows/${wf.id}/runs/${first.json.id}/diff/${again.json.id}`);
     expect(same.status).toBe(200);

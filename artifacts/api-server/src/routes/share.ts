@@ -64,6 +64,17 @@ router.post("/runs/:id/fork", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
+  req.audit?.({
+    action: "run.start",
+    resourceType: "run",
+    resourceId: result.run.id,
+    after: {
+      workflowId: workflow.id,
+      triggeredBy: "manual",
+      forkedFromRunId: parent.id,
+      inputLength: (overrideInput ?? parent.input).length,
+    },
+  });
   res.status(201).json(result.run);
 });
 
