@@ -8,7 +8,7 @@ import {
   type Node,
   type Edge,
 } from "@xyflow/react";
-import { ExternalLink, Sparkles } from "lucide-react";
+import { ExternalLink, Sparkles, TerminalSquare } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { format } from "date-fns";
@@ -151,7 +151,7 @@ export default function PublicRun({ params }: { params: { token: string } }) {
     >
       <header className="h-14 border-b flex items-center justify-between px-4 sm:px-6 bg-card">
         <div className="flex items-center gap-3">
-          <Sparkles className="h-5 w-5 text-orange-500" />
+          <TerminalSquare className="h-5 w-5 text-primary" />
           <span className="font-bold">AgentForge</span>
           <span className="text-muted-foreground hidden sm:inline">·</span>
           <span className="text-sm text-muted-foreground hidden sm:inline">Shared run</span>
@@ -206,6 +206,9 @@ export default function PublicRun({ params }: { params: { token: string } }) {
               nodeTypes={nodeTypes}
               fitView
               fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
+              // React Flow stops zooming out at 0.5 by default, which cuts the
+              // graph off on a phone.
+              minZoom={0.2}
               nodesDraggable={false}
               nodesConnectable={false}
               elementsSelectable={false}
