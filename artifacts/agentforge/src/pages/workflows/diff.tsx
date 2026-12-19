@@ -275,9 +275,6 @@ export default function WorkflowDiff({
                       <Badge variant="outline" className="text-xs">
                         {n.type}
                       </Badge>
-                      <code className="text-xs text-muted-foreground">
-                        {n.nodeId}
-                      </code>
                     </div>
                     {n.changed && (
                       <Badge className="bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30">
