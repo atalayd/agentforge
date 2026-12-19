@@ -17,9 +17,10 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { formatCost, formatTokens } from "@/lib/cost";
+import { StatusPill, statusText, triggerText } from "@/components/run/StatusPill";
 
 const STATUSES = ["all", "running", "succeeded", "failed", "cancelled"] as const;
-const TRIGGERS = ["all", "manual", "webhook", "cron", "api"] as const;
+const TRIGGERS = ["all", "manual", "webhook", "cron"] as const;
 
 export default function RunsList() {
   const { toast } = useToast();
@@ -78,12 +79,12 @@ export default function RunsList() {
   const hasFilters = status !== "all" || triggeredBy !== "all" || workflowId !== "all" || since || until;
 
   return (
-    <div className="flex-1 overflow-auto p-8">
-      <div className="flex flex-col gap-6 max-w-5xl mx-auto">
-        <div className="flex items-center justify-between">
+    <div className="flex-1 overflow-auto p-4 md:p-8">
+      <div className="flex flex-col gap-6 max-w-6xl mx-auto">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">Executions</h1>
-            <p className="text-muted-foreground mt-1">History of all workflow runs.</p>
+            <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Runs</h1>
+            <p className="text-muted-foreground mt-1">Every run of every workflow, newest first.</p>
           </div>
           <Button variant="outline" onClick={handleExport} className="gap-2" data-testid="export-csv">
             <Download className="h-4 w-4" /> Export CSV
@@ -98,7 +99,7 @@ export default function RunsList() {
                 <SelectTrigger data-testid="filter-status"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {STATUSES.map((s) => (
-                    <SelectItem key={s} value={s}>{s}</SelectItem>
+                    <SelectItem key={s} value={s}>{s === "all" ? "All statuses" : statusText(s)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -109,7 +110,7 @@ export default function RunsList() {
                 <SelectTrigger data-testid="filter-source"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {TRIGGERS.map((s) => (
-                    <SelectItem key={s} value={s}>{s}</SelectItem>
+                    <SelectItem key={s} value={s}>{s === "all" ? "All sources" : triggerText(s, false)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -177,27 +178,16 @@ export default function RunsList() {
                       >
                         Run {run.id.slice(0, 8)}
                       </Link>
-                      <Badge
-                        variant={
-                          run.status === "succeeded"
-                            ? "default"
-                            : run.status === "failed"
-                              ? "destructive"
-                              : "secondary"
-                        }
-                        className={run.status === "succeeded" ? "bg-emerald-500 hover:bg-emerald-600" : ""}
-                      >
-                        {run.status}
-                      </Badge>
+                      <StatusPill status={run.status} />
                       {run.triggeredBy && run.triggeredBy !== "manual" && (
-                        <Badge variant="outline" className="text-[10px] uppercase">
-                          {run.triggeredBy}
+                        <Badge variant="outline" className="text-[10px]">
+                          {triggerText(run.triggeredBy)}
                         </Badge>
                       )}
                     </div>
                     <div className="text-sm text-muted-foreground flex items-center gap-2 flex-wrap">
                       <TerminalSquare className="h-3.5 w-3.5" />
-                      Workflow {run.workflowId.slice(0, 8)} •{" "}
+                      {workflows?.find((w) => w.id === run.workflowId)?.name ?? `Workflow ${run.workflowId.slice(0, 8)}`} ·{" "}
                       {format(new Date(run.createdAt), "MMM d, yyyy h:mm a")}
                       {(run.costUsd != null || run.outputTokens != null) && (
                         <span className="inline-flex items-center gap-1 text-xs font-mono bg-muted px-2 py-0.5 rounded-full">

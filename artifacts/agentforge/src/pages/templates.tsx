@@ -28,6 +28,10 @@ interface Workflow {
   name: string;
 }
 
+function countLabel(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
 async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${import.meta.env.BASE_URL}api${path}`, {
     credentials: "include",
@@ -136,17 +140,14 @@ export default function TemplatesPage() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="h-14 border-b flex items-center px-6 shrink-0 bg-card">
-        <div>
-          <h1 className="font-bold text-lg">Templates</h1>
-          <p className="text-xs text-muted-foreground -mt-0.5">
-            One-click starter workflows. Forks into your account — yours to edit, run, and share.
-          </p>
-        </div>
-      </div>
-
-      <div className="flex-1 overflow-auto p-6">
-        <div className="max-w-5xl mx-auto space-y-10">
+      <div className="flex-1 overflow-auto p-4 md:p-8">
+        <div className="max-w-6xl mx-auto space-y-10">
+          <div>
+            <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Templates</h1>
+            <p className="text-muted-foreground mt-1">
+              Starter workflows. Using one copies it and its agents into your account to edit and run.
+            </p>
+          </div>
           {userTemplates && userTemplates.length > 0 && (
             <section data-testid="my-templates-section">
               <h2 className="text-base font-semibold mb-3 flex items-center gap-2">
@@ -159,8 +160,8 @@ export default function TemplatesPage() {
                     <div className="flex items-start justify-between mb-3">
                       <Badge variant="secondary">custom</Badge>
                       <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <span title="Nodes"><Zap className="h-3 w-3 inline mr-0.5" />{t.nodeCount}</span>
-                        <span title="Agents"><Sparkles className="h-3 w-3 inline mr-0.5" />{t.agents?.length ?? 0}</span>
+                        <span><Zap className="h-3 w-3 inline mr-0.5" aria-hidden />{countLabel(t.nodeCount, "node")}</span>
+                        <span><Sparkles className="h-3 w-3 inline mr-0.5" aria-hidden />{countLabel(t.agents?.length ?? 0, "agent")}</span>
                       </div>
                     </div>
                     <h3 className="font-semibold text-base mb-1">{t.name}</h3>
@@ -195,7 +196,7 @@ export default function TemplatesPage() {
 
           <section>
             <h2 className="text-base font-semibold mb-3 flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-primary" /> Starter Templates
+              <Sparkles className="h-4 w-4 text-primary" /> Starter templates
             </h2>
             {loading ? (
               <p className="text-sm text-muted-foreground">Loading templates…</p>
@@ -209,8 +210,8 @@ export default function TemplatesPage() {
                     <div className="flex items-start justify-between mb-3">
                       <Badge variant="secondary">{t.category}</Badge>
                       <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <span title="Nodes"><Zap className="h-3 w-3 inline mr-0.5" />{t.nodeCount}</span>
-                        <span title="Agents"><Sparkles className="h-3 w-3 inline mr-0.5" />{t.agentCount}</span>
+                        <span><Zap className="h-3 w-3 inline mr-0.5" aria-hidden />{countLabel(t.nodeCount, "node")}</span>
+                        <span><Sparkles className="h-3 w-3 inline mr-0.5" aria-hidden />{countLabel(t.agentCount, "agent")}</span>
                       </div>
                     </div>
                     <h3 className="font-semibold text-base mb-1">{t.name}</h3>

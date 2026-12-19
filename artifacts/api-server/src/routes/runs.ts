@@ -6,7 +6,7 @@ import {
   workflowsTable,
 } from "@workspace/db";
 import { requireAuth } from "../middlewares/auth";
-import { loadRunEvents } from "../lib/executor";
+import { loadRunEvents, stopRun } from "../lib/executor";
 import { runStreamHub } from "../lib/runStream";
 import { startRun } from "../lib/runStarter";
 
@@ -206,12 +206,10 @@ router.get("/runs/:id", requireAuth, async (req, res): Promise<void> => {
 });
 
 /**
- * Cooperative cancel. Marks the row as cancelled and emits a stream-end so
- * the UI stops listening. The executor continues to completion in the
- * background (we have no in-process abort signal), but its final terminal
- * write won't override our `cancelled` status — see executor.ts where the
- * status update uses a WHERE status='running' guard. This keeps the feature
- * self-contained without invasive executor surgery.
+ * Stop. Marks the row as cancelled, tells the executor to stop (it checks
+ * before every step and aborts the model call in progress), and emits a
+ * stream-end so the UI stops listening. The executor's terminal write keeps
+ * the `cancelled` status thanks to its WHERE status='running' guard.
  *
  * Returns 409 if the run already terminated.
  */
@@ -240,6 +238,7 @@ router.post("/runs/:id/cancel", requireAuth, async (req, res): Promise<void> => 
     res.status(409).json({ error: "Run finished before cancel could take effect" });
     return;
   }
+  stopRun(id);
   // Tell any open stream subscribers to disconnect cleanly. They'll see the
   // cancelled status on reconnect via /runs/:id.
   runStreamHub.publish(id, { type: "stream.end", status: "cancelled", seq: Number.MAX_SAFE_INTEGER });

@@ -62,7 +62,7 @@ export default function AgentNew() {
   }
 
   return (
-    <div className="flex-1 overflow-auto p-8">
+    <div className="flex-1 overflow-auto p-4 md:p-8">
       <div className="max-w-3xl mx-auto">
         <div className="mb-6 flex items-center gap-4">
           <Button variant="ghost" size="icon" onClick={() => setLocation("/agents")}>

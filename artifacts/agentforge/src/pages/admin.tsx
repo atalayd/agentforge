@@ -41,6 +41,8 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { Redirect } from "wouter";
+import { StatusPill, triggerText } from "@/components/run/StatusPill";
+import { useServerStatus } from "@/lib/server-status";
 
 interface AdminUser {
   id: string;
@@ -109,7 +111,7 @@ const KNOWN_FEATURE_FLAGS: Array<{ key: string; label: string; description: stri
   { key: "betaTemplates", label: "Beta templates", description: "Early access to experimental templates." },
   { key: "advancedAnalytics", label: "Advanced analytics", description: "Cohort & funnel charts on dashboard." },
   { key: "customModels", label: "Custom models", description: "Bring-your-own model selection in agents." },
-  { key: "highRateLimits", label: "Elevated rate limits", description: "10× the default per-minute caps." },
+  { key: "highRateLimits", label: "Higher rate limits", description: "10× the default per-minute caps." },
 ];
 
 async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
@@ -141,7 +143,7 @@ function StatCard({ label, value, hint }: { label: string; value: number | strin
   );
 }
 
-function StatsTab() {
+function StatsTab({ invitesShown }: { invitesShown: boolean }) {
   const { toast } = useToast();
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -169,7 +171,7 @@ function StatsTab() {
         <StatCard label="Total users" value={stats.users} hint={`${stats.signups7d} new in 7d`} />
         <StatCard label="Pro users" value={stats.activeProUsers} hint={`${stats.proUsers} permanent`} />
         <StatCard label="Banned" value={stats.bannedUsers} />
-        <StatCard label="Invite codes" value={stats.invites} />
+        {invitesShown && <StatCard label="Invite codes" value={stats.invites} />}
         <StatCard label="Agents" value={stats.agents} />
         <StatCard label="Workflows" value={stats.workflows} />
         <StatCard label="Runs (all time)" value={stats.runs} />
@@ -269,7 +271,7 @@ function UserEditDialog({
               data-testid="edit-user-expiry"
               type="number"
               min={0}
-              placeholder={user.proExpiresAt ? `Currently expires ${format(new Date(user.proExpiresAt), "MMM d")}` : "e.g. 30 — leave blank to keep, 0 to clear"}
+              placeholder={user.proExpiresAt ? `Currently expires ${format(new Date(user.proExpiresAt), "MMM d")}` : "Days, e.g. 30. Blank keeps it, 0 clears it"}
               value={expiryDays}
               onChange={(e) => setExpiryDays(e.target.value)}
             />
@@ -541,7 +543,7 @@ function InvitesTab() {
       <Card className="p-5">
         <h2 className="font-semibold mb-1">Issue promo codes</h2>
         <p className="text-xs text-muted-foreground mb-4">
-          Generate redeemable codes that grant Pro access. Useful for partnerships, beta waves, or marketing campaigns.
+          Create codes that give an account Pro access when redeemed.
         </p>
         <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
           <div className="md:col-span-2 space-y-1">
@@ -677,8 +679,8 @@ function ActivityTab() {
               {runs.map((r) => (
                 <tr key={r.id} className="border-t">
                   <td className="px-3 py-2 text-xs truncate max-w-[200px]">{r.userEmail ?? r.userId}</td>
-                  <td className="px-3 py-2"><Badge variant={r.status === "succeeded" ? "default" : r.status === "failed" ? "destructive" : "outline"} className="text-[10px]">{r.status}</Badge></td>
-                  <td className="px-3 py-2 text-xs">{r.triggeredBy}</td>
+                  <td className="px-3 py-2"><StatusPill status={r.status} /></td>
+                  <td className="px-3 py-2 text-xs">{triggerText(r.triggeredBy, false)}</td>
                   <td className="px-3 py-2 text-xs tabular-nums">{r.costUsd ? `$${Number(r.costUsd).toFixed(4)}` : "—"}</td>
                   <td className="px-3 py-2 text-xs text-muted-foreground">{format(new Date(r.createdAt), "MMM d, HH:mm")}</td>
                 </tr>
@@ -723,6 +725,8 @@ function ActivityTab() {
 export default function AdminPage() {
   const { data: me, isLoading } = useGetMe();
   const tab = useMemo(() => "stats", []);
+  // Invite codes only make sense with real sign-in; a local install has one user.
+  const invitesShown = useServerStatus().data?.auth === "clerk";
 
   if (isLoading) {
     return <div className="p-8 text-sm text-muted-foreground">Loading…</div>;
@@ -735,27 +739,31 @@ export default function AdminPage() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="h-14 border-b flex items-center justify-between px-6 shrink-0 bg-card">
-        <div className="flex items-center gap-2">
-          <Shield className="h-5 w-5 text-orange-500" />
-          <h1 className="font-bold text-lg">Admin Panel</h1>
-          <Badge className="bg-orange-500/15 text-orange-600 border-0 text-[10px] uppercase tracking-wide">
-            {me.email ?? "admin"}
-          </Badge>
-        </div>
-      </div>
-      <div className="flex-1 overflow-auto p-6">
+      <div className="flex-1 overflow-auto p-4 md:p-8">
         <div className="max-w-6xl mx-auto">
+          <div className="mb-6">
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Admin</h1>
+              <Badge className="bg-orange-500/15 text-orange-600 border-0 text-[10px] uppercase tracking-wide">
+                {me.email ?? "admin"}
+              </Badge>
+            </div>
+            <p className="text-muted-foreground mt-1">
+              {invitesShown ? "Accounts, promo codes and activity across every user." : "Accounts and activity across every user."}
+            </p>
+          </div>
           <Tabs defaultValue={tab} className="w-full">
-            <TabsList className="mb-4">
+            <TabsList className="mb-4 max-w-full overflow-x-auto justify-start">
               <TabsTrigger value="stats" data-testid="tab-stats"><BarChart3 className="h-4 w-4 mr-1" /> Stats</TabsTrigger>
               <TabsTrigger value="users" data-testid="tab-users"><UsersIcon className="h-4 w-4 mr-1" /> Users</TabsTrigger>
-              <TabsTrigger value="invites" data-testid="tab-invites"><Gift className="h-4 w-4 mr-1" /> Promo codes</TabsTrigger>
+              {invitesShown && (
+                <TabsTrigger value="invites" data-testid="tab-invites"><Gift className="h-4 w-4 mr-1" /> Promo codes</TabsTrigger>
+              )}
               <TabsTrigger value="activity" data-testid="tab-activity"><Activity className="h-4 w-4 mr-1" /> Activity</TabsTrigger>
             </TabsList>
-            <TabsContent value="stats"><StatsTab /></TabsContent>
+            <TabsContent value="stats"><StatsTab invitesShown={invitesShown} /></TabsContent>
             <TabsContent value="users"><UsersTab /></TabsContent>
-            <TabsContent value="invites"><InvitesTab /></TabsContent>
+            {invitesShown && <TabsContent value="invites"><InvitesTab /></TabsContent>}
             <TabsContent value="activity"><ActivityTab /></TabsContent>
           </Tabs>
         </div>

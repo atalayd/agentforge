@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from "express";
 import { getAuth } from "@clerk/express";
 import { eq } from "drizzle-orm";
 import { db, usersTable } from "@workspace/db";
+import { seedSampleWorkflow } from "../lib/seed";
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -15,6 +16,19 @@ declare global {
     }
   }
 }
+
+function isRealKey(v: string | undefined): boolean {
+  return Boolean(v && v.trim() && !v.includes("REPLACE_ME"));
+}
+
+/**
+ * "clerk" when both Clerk keys are set. Otherwise "local": one built-in user,
+ * no sign-in, which is what you get from a fresh clone.
+ */
+export const authMode: "clerk" | "local" =
+  isRealKey(process.env.CLERK_PUBLISHABLE_KEY) && isRealKey(process.env.CLERK_SECRET_KEY) ? "clerk" : "local";
+
+export const LOCAL_USER_ID = "local-user";
 
 // Bootstrap admin allowlist. Anyone whose verified email matches gets the
 // admin role on first request (and persisted to users.role). Set through the
@@ -32,14 +46,15 @@ export async function ensureUserRecord(
   userId: string,
   email: string | null,
   name: string | null,
+  forceAdmin = false,
 ): Promise<{ role: "user" | "admin"; bannedAt: Date | null }> {
   const [existing] = await db
     .select()
     .from(usersTable)
     .where(eq(usersTable.id, userId));
   if (!existing) {
-    const role = isBootstrapAdminEmail(email) ? "admin" : "user";
-    await db
+    const role = forceAdmin || isBootstrapAdminEmail(email) ? "admin" : "user";
+    const inserted = await db
       .insert(usersTable)
       .values({
         id: userId,
@@ -47,7 +62,11 @@ export async function ensureUserRecord(
         name: name ?? undefined,
         role,
       })
-      .onConflictDoNothing();
+      .onConflictDoNothing()
+      .returning({ id: usersTable.id });
+    // Only the request that actually created the user seeds, so two parallel
+    // first requests cannot create two sample workflows.
+    if (inserted.length > 0) await seedSampleWorkflow(userId);
     return { role, bannedAt: null };
   }
   // Auto-promote bootstrap admins on every login. Cheap idempotent UPDATE
@@ -71,6 +90,23 @@ export async function requireAuth(
   res: Response,
   next: NextFunction,
 ): Promise<void> {
+  if (authMode === "local") {
+    req.userId = LOCAL_USER_ID;
+    req.userEmail = null;
+    req.userName = "Local user";
+    try {
+      // The only user of a local install owns it, so it gets the admin pages too.
+      await ensureUserRecord(LOCAL_USER_ID, null, "Local user", true);
+    } catch (err) {
+      req.log.error({ err }, "Failed to ensure local user record");
+      res.status(503).json({ error: "Database unavailable, retry shortly" });
+      return;
+    }
+    req.userRole = "admin";
+    req.isAdmin = true;
+    next();
+    return;
+  }
   const auth = getAuth(req);
   const userId = auth?.sessionClaims?.userId ?? auth?.userId;
   if (!userId || typeof userId !== "string") {

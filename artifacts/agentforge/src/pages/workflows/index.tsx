@@ -176,12 +176,12 @@ export default function WorkflowsList() {
   };
 
   return (
-    <div className="flex-1 overflow-auto p-8">
+    <div className="flex-1 overflow-auto p-4 md:p-8">
       <div className="flex flex-col gap-6 max-w-6xl mx-auto">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">Workflows</h1>
-            <p className="text-muted-foreground mt-1">Design and execute multi-agent systems.</p>
+            <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Workflows</h1>
+            <p className="text-muted-foreground mt-1">Each workflow is a canvas of agents and tools that you can run, replay and compare.</p>
           </div>
           <Dialog open={createOpen} onOpenChange={setCreateOpen}>
             <DialogTrigger asChild>
@@ -190,7 +190,7 @@ export default function WorkflowsList() {
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>Create Workflow</DialogTitle>
-                <DialogDescription>Give your new multi-agent system a name.</DialogDescription>
+                <DialogDescription>Name it now. You can change the name later.</DialogDescription>
               </DialogHeader>
               <div className="space-y-4 py-4">
                 <div className="space-y-2">

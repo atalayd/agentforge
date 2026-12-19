@@ -15,8 +15,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
 import { formatCost } from "@/lib/cost";
+import { StatusPill } from "@/components/run/StatusPill";
 
 interface SparkProps {
   data: Array<{ date: string; value: number }>;
@@ -87,16 +87,16 @@ export default function Dashboard() {
       (acc, b) => ({ r: acc.r + b.runs, s: acc.s + (b.succeeded ?? 0) }),
       { r: 0, s: 0 },
     );
-    return totals.r > 0 ? Math.round((totals.s / totals.r) * 100) : 0;
+    return totals.r > 0 ? Math.round((totals.s / totals.r) * 100) : null;
   })();
 
   return (
-    <div className="flex-1 overflow-auto p-8">
+    <div className="flex-1 overflow-auto p-4 md:p-8">
       <div className="flex flex-col gap-8 max-w-6xl mx-auto">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">Dashboard</h1>
-            <p className="text-muted-foreground mt-1">Overview of your AgentForge studio.</p>
+            <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Dashboard</h1>
+            <p className="text-muted-foreground mt-1">Your workflows, agents and recent runs.</p>
           </div>
           <div className="flex items-center gap-3">
             <Link href="/agents/new">
@@ -122,7 +122,7 @@ export default function Dashboard() {
           <div className="grid gap-6 md:grid-cols-3">
             <Card>
               <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Total Workflows</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">Workflows</CardTitle>
                 <GitMerge className="h-4 w-4 text-primary" />
               </CardHeader>
               <CardContent>
@@ -131,7 +131,7 @@ export default function Dashboard() {
             </Card>
             <Card>
               <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Custom Agents</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">Agents</CardTitle>
                 <Users className="h-4 w-4 text-primary" />
               </CardHeader>
               <CardContent>
@@ -140,7 +140,7 @@ export default function Dashboard() {
             </Card>
             <Card>
               <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Total Executions</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">Runs</CardTitle>
                 <Activity className="h-4 w-4 text-primary" />
               </CardHeader>
               <CardContent>
@@ -185,7 +185,7 @@ export default function Dashboard() {
                 <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
                   <CheckCircle2 className="h-4 w-4 text-primary" /> Success rate
                 </CardTitle>
-                <span className="text-lg font-bold">{overallSuccess}%</span>
+                <span className="text-lg font-bold">{overallSuccess === null ? "—" : `${overallSuccess}%`}</span>
               </div>
               <CardDescription className="text-xs">% succeeded per day</CardDescription>
             </CardHeader>
@@ -196,7 +196,7 @@ export default function Dashboard() {
         </div>
 
         <div>
-          <h2 className="text-xl font-bold tracking-tight mb-4">Recent Executions</h2>
+          <h2 className="text-xl font-bold tracking-tight mb-4">Recent runs</h2>
           <Card>
             <div className="divide-y divide-border">
               {isLoading ? (
@@ -217,30 +217,19 @@ export default function Dashboard() {
                 </div>
               ) : (
                 stats?.recentRuns?.map((run) => (
-                  <div key={run.id} className="p-4 flex items-center justify-between hover:bg-muted/50 transition-colors">
+                  <Link
+                    key={run.id}
+                    href={`/workflows/${run.workflowId}/runs/${run.id}`}
+                    className="p-4 flex items-center justify-between hover:bg-muted/50 transition-colors"
+                  >
                     <div>
-                      <div className="font-medium text-sm">
-                        <Link href={`/workflows/${run.workflowId}/runs/${run.id}`} className="hover:underline">
-                          Run {run.id.slice(0, 8)}
-                        </Link>
-                      </div>
+                      <div className="font-medium text-sm">Run {run.id.slice(0, 8)}</div>
                       <div className="text-xs text-muted-foreground mt-1">
                         {format(new Date(run.createdAt), "MMM d, yyyy h:mm a")}
                       </div>
                     </div>
-                    <Badge
-                      variant={
-                        run.status === "succeeded"
-                          ? "default"
-                          : run.status === "failed"
-                            ? "destructive"
-                            : "secondary"
-                      }
-                      className={run.status === "succeeded" ? "bg-emerald-500 hover:bg-emerald-600" : ""}
-                    >
-                      {run.status}
-                    </Badge>
-                  </div>
+                    <StatusPill status={run.status} />
+                  </Link>
                 ))
               )}
             </div>

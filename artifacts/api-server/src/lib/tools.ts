@@ -1,5 +1,8 @@
 import { logger } from "./logger";
 import { loadDecryptedCredential } from "../routes/credentials";
+import { safeFetch } from "./safeFetch";
+import { demoMode, demoPause } from "./ai";
+import { demoSearchResults } from "./demo";
 
 export const SUPPORTED_TOOLS = [
   "http_request",
@@ -11,99 +14,6 @@ export type ToolKind = (typeof SUPPORTED_TOOLS)[number];
 
 export const MAX_RESPONSE_BYTES = 1_000_000;
 const DEFAULT_TIMEOUT_MS = 15_000;
-
-const PRIVATE_HOST_PATTERNS = [
-  /^localhost$/i,
-  /^127\./,
-  /^0\.0\.0\.0$/,
-  /^10\./,
-  /^192\.168\./,
-  /^169\.254\./,
-  /^172\.(1[6-9]|2\d|3[01])\./,
-  /^::1$/,
-  /^fc/i,
-  /^fd/i,
-  /^fe80:/i,
-  /\.local$/i,
-  /\.internal$/i,
-];
-
-function isBlockedHost(host: string): boolean {
-  const h = host.toLowerCase();
-  return PRIVATE_HOST_PATTERNS.some((re) => re.test(h));
-}
-
-function assertSafeUrl(rawUrl: string, allowlist?: string[]): URL {
-  let u: URL;
-  try {
-    u = new URL(rawUrl);
-  } catch {
-    throw new Error(`Invalid URL: ${rawUrl}`);
-  }
-  if (u.protocol !== "http:" && u.protocol !== "https:") {
-    throw new Error(`Only http/https URLs are allowed (got ${u.protocol})`);
-  }
-  if (isBlockedHost(u.hostname)) {
-    throw new Error(`Refusing to call private/internal host: ${u.hostname}`);
-  }
-  if (allowlist && allowlist.length > 0) {
-    const host = u.hostname.toLowerCase();
-    const ok = allowlist.some((entry) => {
-      const e = entry.toLowerCase().trim();
-      if (!e) return false;
-      return host === e || host.endsWith("." + e);
-    });
-    if (!ok) {
-      throw new Error(`Host "${u.hostname}" is not in the allowlist`);
-    }
-  }
-  return u;
-}
-
-async function fetchWithLimits(
-  url: URL,
-  init: RequestInit,
-  timeoutMs: number,
-  maxBytes: number,
-): Promise<{ status: number; headers: Record<string, string>; body: string; truncated: boolean }> {
-  const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), timeoutMs);
-  try {
-    const res = await fetch(url.toString(), { ...init, signal: ac.signal, redirect: "follow" });
-    const headers: Record<string, string> = {};
-    res.headers.forEach((v, k) => {
-      headers[k] = v;
-    });
-
-    const reader = res.body?.getReader();
-    let received = 0;
-    let truncated = false;
-    const chunks: Uint8Array[] = [];
-    if (reader) {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
-          received += value.byteLength;
-          if (received > maxBytes) {
-            truncated = true;
-            try {
-              await reader.cancel();
-            } catch {
-              /* ignore */
-            }
-            break;
-          }
-          chunks.push(value);
-        }
-      }
-    }
-    const buf = Buffer.concat(chunks.map((c) => Buffer.from(c)));
-    return { status: res.status, headers, body: buf.toString("utf8"), truncated };
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 function template(str: string, input: string): string {
   return str.replace(/\{\{\s*input\s*\}\}/g, input);
@@ -126,19 +36,15 @@ interface ToolConfig {
 async function runHttpRequest(input: string, config: ToolConfig): Promise<string> {
   const rawUrl = config.url ? template(config.url, input) : input.trim();
   if (!rawUrl) throw new Error("HTTP request needs a URL (set in config or provide as input).");
-  const url = assertSafeUrl(rawUrl, config.allowedHosts);
   const method = (config.method || "GET").toUpperCase();
-  const headers: Record<string, string> = { "user-agent": "AgentForge/1.0", ...(config.headers ?? {}) };
-  const init: RequestInit = { method, headers };
-  if (method !== "GET" && method !== "HEAD") {
-    init.body = config.body ? template(config.body, input) : input;
-  }
-  const result = await fetchWithLimits(
-    url,
-    init,
-    config.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    MAX_RESPONSE_BYTES,
-  );
+  const result = await safeFetch(rawUrl, {
+    method,
+    headers: { "user-agent": "AgentForge/1.0", ...(config.headers ?? {}) },
+    body: config.body ? template(config.body, input) : input,
+    allowedHosts: config.allowedHosts,
+    timeoutMs: config.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    maxBytes: MAX_RESPONSE_BYTES,
+  });
   if (result.status >= 400) {
     return `HTTP ${result.status}\n${result.body}`;
   }
@@ -154,17 +60,20 @@ interface DDGRelatedTopic {
 async function runWebSearch(input: string, config: ToolConfig): Promise<string> {
   const query = (config.query ? template(config.query, input) : input).trim();
   if (!query) throw new Error("Web search needs a query.");
+  if (demoMode) {
+    await demoPause(600);
+    return demoSearchResults(query);
+  }
   const url = new URL("https://api.duckduckgo.com/");
   url.searchParams.set("q", query);
   url.searchParams.set("format", "json");
   url.searchParams.set("no_html", "1");
   url.searchParams.set("no_redirect", "1");
-  const result = await fetchWithLimits(
-    url,
-    { method: "GET", headers: { "user-agent": "AgentForge/1.0" } },
-    config.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    MAX_RESPONSE_BYTES,
-  );
+  const result = await safeFetch(url.toString(), {
+    headers: { "user-agent": "AgentForge/1.0" },
+    timeoutMs: config.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    maxBytes: MAX_RESPONSE_BYTES,
+  });
   if (result.status >= 400) {
     throw new Error(`Web search failed with status ${result.status}`);
   }
@@ -255,6 +164,10 @@ async function runSlackPostMessage(
   if (!userId) {
     throw new Error("Slack node requires an authenticated user context.");
   }
+  if (!config.credentialId && demoMode) {
+    const text = config.message ? template(config.message, input) : input;
+    return `Demo mode: no Slack webhook is set, so nothing was posted. This is the message that would go out:\n\n${text}`;
+  }
   if (!config.credentialId) {
     throw new Error(
       "Slack node needs a credentialId. Add a Slack Webhook credential under Settings, then select it in the inspector.",
@@ -279,7 +192,7 @@ async function runSlackPostMessage(
   }
   if (parsed.protocol !== "https:") {
     throw new Error(
-      `Refusing to post over ${parsed.protocol} — Slack webhooks must be https.`,
+      `Slack webhook URLs must use https. This one uses ${parsed.protocol.replace(/:$/, "")}.`,
     );
   }
   if (parsed.hostname !== "hooks.slack.com") {
@@ -290,16 +203,15 @@ async function runSlackPostMessage(
   const text = config.message ? template(config.message, input) : input;
   const payload: Record<string, unknown> = { text };
   if (config.channel) payload.channel = config.channel;
-  const result = await fetchWithLimits(
-    parsed,
-    {
-      method: "POST",
-      headers: { "content-type": "application/json", "user-agent": "AgentForge/1.0" },
-      body: JSON.stringify(payload),
-    },
-    config.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    MAX_RESPONSE_BYTES,
-  );
+  const result = await safeFetch(parsed.toString(), {
+    method: "POST",
+    headers: { "content-type": "application/json", "user-agent": "AgentForge/1.0" },
+    body: JSON.stringify(payload),
+    allowedHosts: ["hooks.slack.com"],
+    maxRedirects: 0,
+    timeoutMs: config.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    maxBytes: MAX_RESPONSE_BYTES,
+  });
   if (result.status >= 400) {
     throw new Error(`Slack webhook returned ${result.status}: ${result.body.slice(0, 500)}`);
   }

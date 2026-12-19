@@ -15,7 +15,7 @@ interface NodeSummary {
   startedAt: string | null;
   finishedAt: string | null;
   durationMs: number | null;
-  status: "idle" | "running" | "finished" | "error";
+  status: "idle" | "running" | "finished" | "error" | "stopped";
   input: unknown;
   output: unknown;
   error: string | null;
@@ -41,8 +41,11 @@ function emptySummary(): NodeSummary {
  * Multiple started/finished pairs for the same node (e.g. orchestrator child
  * re-routing) collapse to last-write-wins, which matches what the user sees
  * in the canvas.
+ *
+ * A stopped run records no closing event for the steps it cut off, so once
+ * the run has ended a step that is still open reads as stopped.
  */
-function summarizeRun(events: RunEvent[]): Record<string, NodeSummary> {
+function summarizeRun(events: RunEvent[], runEnded: boolean): Record<string, NodeSummary> {
   const out: Record<string, NodeSummary> = {};
   for (const ev of events) {
     if (!ev.nodeId) continue;
@@ -81,6 +84,9 @@ function summarizeRun(events: RunEvent[]): Record<string, NodeSummary> {
           new Date(ts).getTime() - new Date(s.startedAt).getTime();
       }
     }
+  }
+  if (runEnded) {
+    for (const s of Object.values(out)) if (s.status === "running") s.status = "stopped";
   }
   return out;
 }
@@ -147,8 +153,8 @@ router.get(
       loadRunEvents(aId),
       loadRunEvents(bId),
     ]);
-    const sumA = summarizeRun(eventsA);
-    const sumB = summarizeRun(eventsB);
+    const sumA = summarizeRun(eventsA, runA.status !== "running");
+    const sumB = summarizeRun(eventsB, runB.status !== "running");
 
     type GraphNode = {
       id: string;
@@ -186,6 +192,7 @@ router.get(
         createdAt: runA.createdAt,
         finishedAt: runA.finishedAt,
         triggeredBy: runA.triggeredBy,
+        forkedFromRunId: runA.forkedFromRunId,
       },
       runB: {
         id: runB.id,
@@ -196,8 +203,12 @@ router.get(
         createdAt: runB.createdAt,
         finishedAt: runB.finishedAt,
         triggeredBy: runB.triggeredBy,
+        forkedFromRunId: runB.forkedFromRunId,
       },
       nodes: perNode,
+      demo: [...eventsA, ...eventsB].some(
+        (e) => e.type === "run.started" && (e.data as { demo?: unknown } | null)?.demo === true,
+      ),
     });
   },
 );

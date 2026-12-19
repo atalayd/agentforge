@@ -1,6 +1,5 @@
-import { useEffect, useRef } from "react";
-import { ClerkProvider, SignIn, SignUp, Show, useClerk, useUser } from "@clerk/react";
-import { publishableKeyFromHost } from "@clerk/react/internal";
+import { useEffect, useRef, type ReactNode } from "react";
+import { ClerkProvider, SignIn, SignUp, useClerk, useUser } from "@clerk/react";
 import { shadcn } from "@clerk/themes";
 import { Switch, Route, useLocation, Router as WouterRouter, Redirect } from "wouter";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
@@ -26,13 +25,17 @@ import AuditPage from "@/pages/audit";
 import AdminPage from "@/pages/admin";
 import Layout from "@/components/layout";
 import { OnboardingTour } from "@/components/OnboardingTour";
+import { authMode, clerkPublishableKey, ClerkAuthBridge, useAuthState } from "@/lib/auth";
 
-const queryClient = new QueryClient();
+// A 404 or 403 will not change on a retry, and retrying keeps a page on its
+// loading skeleton for seconds before it can say the thing is missing.
+function shouldRetry(failureCount: number, error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  if (typeof status === "number" && status >= 400 && status < 500) return false;
+  return failureCount < 3;
+}
 
-const clerkPubKey = publishableKeyFromHost(
-  window.location.hostname,
-  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
-);
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: shouldRetry } } });
 
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -41,10 +44,6 @@ function stripBase(path: string): string {
   return basePath && path.startsWith(basePath)
     ? path.slice(basePath.length) || "/"
     : path;
-}
-
-if (!clerkPubKey) {
-  throw new Error("Missing VITE_CLERK_PUBLISHABLE_KEY in .env file");
 }
 
 const clerkAppearance = {
@@ -234,16 +233,9 @@ function InviteRedeemer() {
 }
 
 function HomeRedirect() {
-  return (
-    <>
-      <Show when="signed-in">
-        <Redirect to="/dashboard" />
-      </Show>
-      <Show when="signed-out">
-        <Landing />
-      </Show>
-    </>
-  );
+  const { isLoaded, isSignedIn } = useAuthState();
+  if (!isLoaded) return null;
+  return isSignedIn ? <Redirect to="/dashboard" /> : <Landing />;
 }
 
 type RouteParams = Record<string, string>;
@@ -254,30 +246,59 @@ interface ProtectedRouteProps {
 }
 
 function ProtectedRoute({ component: Component, path }: ProtectedRouteProps) {
+  const { isLoaded, isSignedIn } = useAuthState();
   return (
     <Route path={path}>
-      {(params) => (
-        <>
-          <Show when="signed-in">
-            <Layout>
-              <Component params={params as RouteParams} />
-            </Layout>
-          </Show>
-          <Show when="signed-out">
-            <Redirect to="/" />
-          </Show>
-        </>
-      )}
+      {(params) =>
+        !isLoaded ? null : isSignedIn ? (
+          <Layout>
+            <Component params={params as RouteParams} />
+          </Layout>
+        ) : (
+          <Redirect to="/" />
+        )
+      }
     </Route>
   );
 }
 
-function ClerkProviderWithRoutes() {
+function AppRoutes() {
+  return (
+    <Switch>
+      <Route path="/" component={HomeRedirect} />
+      {authMode === "clerk" && <Route path="/sign-in/*?" component={SignInPage} />}
+      {authMode === "clerk" && <Route path="/sign-up/*?" component={SignUpPage} />}
+      <Route path="/r/:token" component={PublicRun} />
+
+      <ProtectedRoute path="/dashboard" component={Dashboard} />
+      <ProtectedRoute path="/agents" component={AgentsList} />
+      <ProtectedRoute path="/agents/new" component={AgentNew} />
+      <ProtectedRoute path="/agents/:id" component={AgentStudio} />
+      <ProtectedRoute path="/workflows" component={WorkflowsList} />
+      <ProtectedRoute path="/workflows/:id" component={WorkflowStudio} />
+      <ProtectedRoute path="/workflows/:id/runs/:a/diff/:b" component={WorkflowDiff} />
+      <ProtectedRoute path="/workflows/:id/runs/:runId" component={WorkflowRun} />
+      <ProtectedRoute path="/runs" component={RunsList} />
+      <ProtectedRoute path="/templates" component={TemplatesPage} />
+      <ProtectedRoute path="/audit" component={AuditPage} />
+      <ProtectedRoute path="/settings" component={SettingsPage} />
+      <ProtectedRoute path="/admin" component={AdminPage} />
+
+      <Route component={NotFound} />
+    </Switch>
+  );
+}
+
+function LocalProviders({ children }: { children: ReactNode }) {
+  return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+}
+
+function ClerkProviders({ children }: { children: ReactNode }) {
   const [, setLocation] = useLocation();
 
   return (
     <ClerkProvider
-      publishableKey={clerkPubKey}
+      publishableKey={clerkPublishableKey ?? ""}
       proxyUrl={clerkProxyUrl}
       appearance={clerkAppearance}
       signInUrl={`${basePath}/sign-in`}
@@ -299,42 +320,26 @@ function ClerkProviderWithRoutes() {
       routerPush={(to) => setLocation(stripBase(to))}
       routerReplace={(to) => setLocation(stripBase(to), { replace: true })}
     >
-      <QueryClientProvider client={queryClient}>
-        <ClerkQueryClientCacheInvalidator />
-        <InviteRedeemer />
-        <Switch>
-          <Route path="/" component={HomeRedirect} />
-          <Route path="/sign-in/*?" component={SignInPage} />
-          <Route path="/sign-up/*?" component={SignUpPage} />
-          <Route path="/r/:token" component={PublicRun} />
-          
-          <ProtectedRoute path="/dashboard" component={Dashboard} />
-          <ProtectedRoute path="/agents" component={AgentsList} />
-          <ProtectedRoute path="/agents/new" component={AgentNew} />
-          <ProtectedRoute path="/agents/:id" component={AgentStudio} />
-          <ProtectedRoute path="/workflows" component={WorkflowsList} />
-          <ProtectedRoute path="/workflows/:id" component={WorkflowStudio} />
-          <ProtectedRoute path="/workflows/:id/runs/:a/diff/:b" component={WorkflowDiff} />
-          <ProtectedRoute path="/workflows/:id/runs/:runId" component={WorkflowRun} />
-          <ProtectedRoute path="/runs" component={RunsList} />
-          <ProtectedRoute path="/templates" component={TemplatesPage} />
-          <ProtectedRoute path="/audit" component={AuditPage} />
-          <ProtectedRoute path="/settings" component={SettingsPage} />
-          <ProtectedRoute path="/admin" component={AdminPage} />
-
-          <Route component={NotFound} />
-        </Switch>
-        <OnboardingTour />
-      </QueryClientProvider>
+      <ClerkAuthBridge>
+        <QueryClientProvider client={queryClient}>
+          <ClerkQueryClientCacheInvalidator />
+          <InviteRedeemer />
+          {children}
+        </QueryClientProvider>
+      </ClerkAuthBridge>
     </ClerkProvider>
   );
 }
 
 function App() {
+  const Providers = authMode === "clerk" ? ClerkProviders : LocalProviders;
   return (
     <TooltipProvider>
       <WouterRouter base={basePath}>
-        <ClerkProviderWithRoutes />
+        <Providers>
+          <AppRoutes />
+          <OnboardingTour />
+        </Providers>
       </WouterRouter>
       <Toaster />
     </TooltipProvider>

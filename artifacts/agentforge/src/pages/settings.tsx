@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Plus, Trash2, KeyRound, MessageSquare, Github, Sparkles, Gift, Copy, Check } from "lucide-react";
 import { useGetMe } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { authMode } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -59,7 +60,7 @@ const KIND_META: Record<
     icon: MessageSquare,
     placeholder: "https://hooks.slack.com/services/T.../B.../...",
     helper:
-      "Create one at api.slack.com → Your Apps → Incoming Webhooks. Paste the full URL — we encrypt at rest with AES-256-GCM.",
+      "Create one at api.slack.com → Your Apps → Incoming Webhooks, then paste the full URL here.",
   },
   openai_api_key: {
     label: "OpenAI API Key",
@@ -185,7 +186,7 @@ function InvitesSection() {
       setCopiedCode(code);
       setTimeout(() => setCopiedCode((c) => (c === code ? null : c)), 1500);
     } catch {
-      toast({ title: "Copy failed — select the URL manually", variant: "destructive" });
+      toast({ title: "Copy failed. Select the URL and copy it by hand.", variant: "destructive" });
     }
   };
 
@@ -204,7 +205,7 @@ function InvitesSection() {
           </div>
           <p className="text-xs text-muted-foreground mt-1">
             Generate a code and share the link. Anyone who signs up with it gets
-            free Pro access — no credit card.
+            Pro access for free.
           </p>
         </div>
       </div>
@@ -339,7 +340,7 @@ export default function SettingsPage() {
         method: "POST",
         body: JSON.stringify({ name: name.trim(), kind, secret: secret.trim() }),
       });
-      toast({ title: "Credential saved", description: "Encrypted at rest with AES-256-GCM." });
+      toast({ title: "Credential saved", description: "It is encrypted and will not be shown again." });
       setOpen(false);
       setName("");
       setSecret("");
@@ -373,84 +374,84 @@ export default function SettingsPage() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="h-14 border-b flex items-center justify-between px-6 shrink-0 bg-card">
-        <div>
-          <h1 className="font-bold text-lg">Settings</h1>
-          <p className="text-xs text-muted-foreground -mt-0.5">
-            Credentials are encrypted at rest. Secrets are never returned by the API once saved.
-          </p>
-        </div>
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger asChild>
-            <Button data-testid="add-credential-button">
-              <Plus className="h-4 w-4 mr-1" /> Add credential
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>New credential</DialogTitle>
-              <DialogDescription>
-                Stored encrypted (AES-256-GCM). The plaintext leaves your browser exactly once.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-3 py-2">
-              <div className="space-y-1.5">
-                <Label>Type</Label>
-                <Select value={kind} onValueChange={(v) => setKind(v as CredentialKind)}>
-                  <SelectTrigger data-testid="credential-kind-select">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(Object.keys(KIND_META) as CredentialKind[]).map((k) => (
-                      <SelectItem key={k} value={k}>
-                        {KIND_META[k].label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Display name</Label>
-                <Input
-                  data-testid="credential-name-input"
-                  placeholder="e.g. Marketing team Slack"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Secret</Label>
-                <Input
-                  data-testid="credential-secret-input"
-                  type="password"
-                  placeholder={KIND_META[kind].placeholder}
-                  value={secret}
-                  onChange={(e) => setSecret(e.target.value)}
-                  autoComplete="off"
-                />
-                <p className="text-[11px] text-muted-foreground">{KIND_META[kind].helper}</p>
-              </div>
+      <div className="flex-1 overflow-auto p-4 md:p-8">
+        <div className="max-w-6xl mx-auto">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+            <div className="min-w-0">
+              <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Settings</h1>
+              <p className="text-muted-foreground mt-1">
+                Keys and webhook URLs for your tools. They are stored encrypted and never sent back to the browser.
+              </p>
             </div>
-            <DialogFooter>
-              <Button variant="ghost" onClick={() => setOpen(false)}>
-                Cancel
-              </Button>
-              <Button
-                onClick={onCreate}
-                disabled={submitting}
-                data-testid="credential-save-button"
-              >
-                <KindIcon className="h-4 w-4 mr-1" />
-                {submitting ? "Saving..." : "Save"}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      </div>
-
-      <div className="flex-1 overflow-auto p-6">
-        <div className="max-w-3xl mx-auto">
-          <InvitesSection />
+            <Dialog open={open} onOpenChange={setOpen}>
+              <DialogTrigger asChild>
+                <Button data-testid="add-credential-button">
+                  <Plus className="h-4 w-4 mr-1" /> Add credential
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>New credential</DialogTitle>
+                  <DialogDescription>
+                    It is encrypted with AES-256-GCM before it is saved. After that, the app never shows it again.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="space-y-3 py-2">
+                  <div className="space-y-1.5">
+                    <Label>Type</Label>
+                    <Select value={kind} onValueChange={(v) => setKind(v as CredentialKind)}>
+                      <SelectTrigger data-testid="credential-kind-select">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(Object.keys(KIND_META) as CredentialKind[]).map((k) => (
+                          <SelectItem key={k} value={k}>
+                            {KIND_META[k].label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Display name</Label>
+                    <Input
+                      data-testid="credential-name-input"
+                      placeholder="e.g. Marketing team Slack"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Secret</Label>
+                    <Input
+                      data-testid="credential-secret-input"
+                      type="password"
+                      placeholder={KIND_META[kind].placeholder}
+                      value={secret}
+                      onChange={(e) => setSecret(e.target.value)}
+                      autoComplete="off"
+                    />
+                    <p className="text-[11px] text-muted-foreground">{KIND_META[kind].helper}</p>
+                  </div>
+                </div>
+                <DialogFooter>
+                  <Button variant="ghost" onClick={() => setOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    onClick={onCreate}
+                    disabled={submitting}
+                    data-testid="credential-save-button"
+                  >
+                    <KindIcon className="h-4 w-4 mr-1" />
+                    {submitting ? "Saving..." : "Save"}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          </div>
+          {/* Invite codes only make sense with real sign-in; a local install has one user. */}
+          {authMode === "clerk" && <InvitesSection />}
           {loading ? (
             <p className="text-sm text-muted-foreground">Loading...</p>
           ) : creds.length === 0 ? (
@@ -458,8 +459,8 @@ export default function SettingsPage() {
               <KeyRound className="h-10 w-10 mx-auto text-muted-foreground mb-3" />
               <h2 className="font-semibold">No credentials yet</h2>
               <p className="text-sm text-muted-foreground mt-1 mb-4">
-                Add a Slack webhook URL to wire up the Slack tool node, or any
-                API key your HTTP and integration nodes need.
+                Save a Slack webhook URL for the Slack tool, or an API key for
+                the HTTP tool.
               </p>
               <Button onClick={() => setOpen(true)}>
                 <Plus className="h-4 w-4 mr-1" /> Add your first credential
@@ -479,7 +480,7 @@ export default function SettingsPage() {
                       <Icon className="h-5 w-5 text-muted-foreground" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="font-medium truncate">{c.name}</span>
                         <Badge variant="outline" className="text-xs">
                           {KIND_META[c.kind]?.label ?? c.kind}

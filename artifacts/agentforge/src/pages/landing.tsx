@@ -402,7 +402,7 @@ const features = [
   {
     icon: Network,
     title: "Visual graph editor",
-    body: "Drag, drop, and wire orchestrators, agents, and tools on an infinite canvas. No boilerplate.",
+    body: "Drag orchestrators, agents and tools onto a canvas and connect them. There is no code to write.",
     span: "md:col-span-2 md:row-span-2",
     accent: "rgba(249,115,22,0.18)",
     big: true,
@@ -410,28 +410,28 @@ const features = [
   {
     icon: Bot,
     title: "Custom agents",
-    body: "Per-agent system prompt, tools, knowledge, and model. Mix gpt-5-mini with specialists.",
+    body: "Each agent has its own instructions, reference notes and model, so a cheap model can do the simple steps.",
     span: "md:col-span-1",
     accent: "rgba(168,85,247,0.18)",
   },
   {
     icon: Activity,
     title: "Live execution",
-    body: "Pulsing nodes, streaming tokens, and animated wires the moment a run starts.",
+    body: "The active step lights up, its text streams in, and the path the work took is drawn as it goes.",
     span: "md:col-span-1",
     accent: "rgba(34,197,94,0.18)",
   },
   {
     icon: Code2,
-    title: "JSON & YAML escape hatch",
-    body: "Drop into a code view, edit the graph or agent in either format, apply back to the canvas.",
+    title: "Edit as JSON or YAML",
+    body: "Open a code view of a workflow or an agent, change it in either format, and apply it back to the canvas.",
     span: "md:col-span-2",
     accent: "rgba(59,130,246,0.18)",
   },
   {
     icon: Workflow,
     title: "Replayable runs",
-    body: "Every run persists its event stream so you can replay the canvas exactly as it happened.",
+    body: "Each step of a run is saved, so you can play it back later or compare it with another run.",
     span: "md:col-span-1",
     accent: "rgba(236,72,153,0.18)",
   },
@@ -441,19 +441,19 @@ const steps = [
   {
     n: "01",
     title: "Compose",
-    body: "Sketch your team. Add an orchestrator, drop in specialists, wire them to inputs and outputs.",
+    body: "Add an orchestrator, add the agents it can hand work to, and connect them to an input and an output.",
     icon: Layers,
   },
   {
     n: "02",
     title: "Configure",
-    body: "Give each agent a role, system prompt, model, tools, and knowledge. Toggle JSON/YAML for power edits.",
+    body: "Write each agent's instructions and pick its model. Switch to the JSON or YAML view for bigger edits.",
     icon: Cpu,
   },
   {
     n: "03",
-    title: "Run & observe",
-    body: "Hit run. Watch wires light up and tokens stream in. Drill into any past run and replay the canvas.",
+    title: "Run and watch",
+    body: "Press Run and follow each step as it happens. Open any past run to replay it or run it again.",
     icon: Sparkles,
   },
 ];
@@ -498,7 +498,7 @@ export default function Landing() {
                   <span className="absolute inline-flex h-full w-full rounded-full bg-orange-400 opacity-75 animate-ping" />
                   <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-orange-500" />
                 </span>
-                The professional multi-agent studio
+                A visual editor for teams of AI agents
               </div>
             </motion.div>
 
@@ -506,10 +506,10 @@ export default function Landing() {
               variants={fadeUp}
               className="mt-8 text-[clamp(2.75rem,8vw,6.5rem)] font-bold tracking-[-0.045em] leading-[0.95] text-white"
             >
-              Design AI agents.
+              Your AI agents
               <br />
               <span className="bg-clip-text text-transparent bg-gradient-to-br from-orange-300 via-orange-500 to-fuchsia-500">
-                Wire them together.
+                on one canvas
               </span>
             </motion.h1>
 
@@ -517,9 +517,8 @@ export default function Landing() {
               variants={fadeUp}
               className="mt-8 max-w-2xl text-lg lg:text-xl text-zinc-400 leading-relaxed"
             >
-              A visual canvas for serious builders. Compose orchestrators,
-              child agents, and tools — then watch messages flow between
-              nodes in real time.
+              Connect an orchestrator to its agents and their tools, press
+              Run, and watch the work pass from one to the next.
             </motion.p>
 
             <motion.div
@@ -564,7 +563,7 @@ export default function Landing() {
                 <span className="h-2.5 w-2.5 rounded-full bg-zinc-700" />
                 <span className="h-2.5 w-2.5 rounded-full bg-zinc-700" />
                 <span className="ml-3 text-xs text-zinc-500 font-mono">
-                  agentforge — capital-lookup
+                  agentforge / capital-lookup
                 </span>
               </div>
               <div className="aspect-[16/8] bg-[#0b0b0e]">
@@ -587,7 +586,7 @@ export default function Landing() {
                 How it works
               </span>
               <h2 className="mt-4 text-4xl lg:text-5xl font-bold tracking-tight text-white">
-                Three steps from idea to live system.
+                Three steps from a blank canvas to a run.
               </h2>
             </div>
           </Reveal>
@@ -639,9 +638,7 @@ export default function Landing() {
                 Features
               </span>
               <h2 className="mt-4 text-4xl lg:text-5xl font-bold tracking-tight text-white max-w-3xl">
-                Everything serious builders expect.
-                <br />
-                <span className="text-zinc-500">Nothing they don't.</span>
+                What you can do with it
               </h2>
             </div>
           </Reveal>
@@ -735,15 +732,15 @@ export default function Landing() {
               />
               <div className="relative">
                 <h2 className="text-4xl lg:text-6xl font-bold tracking-tight text-white">
-                  Ship your first agent
+                  Start with the
                   <br />
                   <span className="bg-clip-text text-transparent bg-gradient-to-br from-orange-300 to-fuchsia-400">
-                    in under five minutes.
+                    sample workflow
                   </span>
                 </h2>
                 <p className="mt-6 max-w-xl mx-auto text-lg text-zinc-400">
-                  Free to try. No credit card. Bring your own OpenAI key —
-                  or use ours.
+                  A new account comes with a research workflow you can run
+                  straight away and then change to suit your own work.
                 </p>
                 <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
                   <MagneticCTA href="/sign-up" testId="footer-cta-primary">

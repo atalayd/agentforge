@@ -40,6 +40,7 @@ export default function AuditPage() {
   const [resourceType, setResourceType] = useState<string>("all");
   const [since, setSince] = useState("");
   const [until, setUntil] = useState("");
+  const filtered = action !== "" || resourceType !== "all" || since !== "" || until !== "";
 
   const params = useMemo(() => {
     const p: Record<string, string | number> = { limit: 200 };
@@ -54,18 +55,13 @@ export default function AuditPage() {
   const hasFilters = !!(action || resourceType !== "all" || since || until);
 
   return (
-    <div className="flex-1 overflow-y-auto">
-      <div className="max-w-5xl mx-auto p-8 space-y-6">
-        <header className="flex items-start gap-3">
-          <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
-            <ScrollText className="h-5 w-5 text-primary" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold">Activity log</h1>
-            <p className="text-sm text-muted-foreground">
-              Every change you've made — workflows, agents, credentials, runs. Append-only, scoped to your account.
-            </p>
-          </div>
+    <div className="flex-1 overflow-y-auto p-4 md:p-8">
+      <div className="max-w-6xl mx-auto space-y-6">
+        <header>
+          <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Activity log</h1>
+          <p className="text-muted-foreground mt-1">
+            Changes you make to workflows, agents and credentials, and every run you start. Entries are never edited or removed.
+          </p>
         </header>
 
         <Card className="p-4" data-testid="audit-filters">
@@ -120,8 +116,19 @@ export default function AuditPage() {
         ) : !rows || rows.length === 0 ? (
           <Card className="p-12 text-center">
             <ScrollText className="h-10 w-10 mx-auto text-muted-foreground/50 mb-3" />
-            <h2 className="font-medium">No activity matches</h2>
-            <p className="text-sm text-muted-foreground mt-1">Try widening the filters.</p>
+            {filtered ? (
+              <>
+                <h2 className="font-medium">No activity matches</h2>
+                <p className="text-sm text-muted-foreground mt-1">Try widening the filters.</p>
+              </>
+            ) : (
+              <>
+                <h2 className="font-medium">No activity yet</h2>
+                <p className="text-sm text-muted-foreground mt-1">
+                  Edit a workflow or start a run and it shows up here.
+                </p>
+              </>
+            )}
           </Card>
         ) : (
           <Card className="divide-y divide-border" data-testid="audit-list">

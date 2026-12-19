@@ -36,7 +36,7 @@ export function validateGraph(graph: Graph | null | undefined): GraphValidationE
     errors.push({
       code: "missing_runner",
       message:
-        "Add at least one Agent or Orchestrator node — workflows need something to do work.",
+        "Add an Agent or Orchestrator node to do the work.",
     });
   }
 
@@ -54,7 +54,7 @@ export function validateGraph(graph: Graph | null | undefined): GraphValidationE
     if ((incoming.get(out.id) ?? 0) === 0) {
       errors.push({
         code: "dangling_output",
-        message: `Output node "${(out.data?.label as string) || out.id}" is not connected to anything.`,
+        message: `Output node "${(out.data?.label as string) || out.id}" isn't connected to anything yet.`,
       });
     }
   }
@@ -65,17 +65,25 @@ export function validateGraph(graph: Graph | null | undefined): GraphValidationE
     if (!kind || typeof kind !== "string") {
       errors.push({
         code: "tool_missing_kind",
-        message: `Tool node "${(t.data?.label as string) || t.id}" needs a tool selected (HTTP, Web Search, or JSON Transform).`,
+        message: `Tool node "${(t.data?.label as string) || t.id}" needs a tool picked in the inspector.`,
       });
     }
   }
 
   // Agent / orchestrator nodes should have an outbound edge or be terminal at an output.
+  // A node an orchestrator delegates to hands its result back to the
+  // orchestrator, so it does not need an outgoing edge of its own.
+  const orchestratorIds = new Set(nodes.filter((n) => n.type === "orchestrator").map((n) => n.id));
+  const delegated = new Set(
+    edges.filter((e) => orchestratorIds.has(e.source)).map((e) => e.target),
+  );
+
   for (const r of runners) {
+    if (delegated.has(r.id)) continue;
     if ((outgoing.get(r.id) ?? 0) === 0 && outputs.length > 0) {
       errors.push({
         code: "dangling_runner",
-        message: `Node "${(r.data?.label as string) || r.id}" doesn't lead anywhere — connect it to an Output or another node.`,
+        message: `Node "${(r.data?.label as string) || r.id}" doesn't lead anywhere. Connect it to an Output or another node.`,
       });
     }
   }
@@ -107,7 +115,7 @@ export function validateGraph(graph: Graph | null | undefined): GraphValidationE
     errors.push({
       code: "cycle",
       message:
-        "Workflow graph contains a cycle. Remove the loop before running — execution requires a directed acyclic graph.",
+        "The workflow loops back on itself. Remove the loop before running it.",
     });
   }
 

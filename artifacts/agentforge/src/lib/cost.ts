@@ -10,6 +10,8 @@ export function formatCost(usd: string | number | null | undefined): string {
   const n = typeof usd === "string" ? Number(usd) : usd;
   if (!Number.isFinite(n)) return "—";
   if (n === 0) return "$0";
+  // Short runs cost fractions of a cent; four decimals would show them as $0.0000.
+  if (n < 0.0001) return "<$0.0001";
   if (n < 0.01) return `$${n.toFixed(4)}`;
   if (n < 1) return `$${n.toFixed(3)}`;
   return `$${n.toFixed(2)}`;

@@ -195,19 +195,19 @@ export function TriggersPanel({ workflowId }: Props) {
 
   return (
     <div
-      className="flex-1 p-8 overflow-auto"
+      className="flex-1 p-4 md:p-8 overflow-auto"
       data-testid="triggers-panel"
     >
       <div className="max-w-4xl mx-auto space-y-6">
-        <div className="flex items-start justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div>
             <h2 className="text-xl font-bold">Triggers</h2>
             <p className="text-sm text-muted-foreground mt-1">
-              Run this workflow automatically — on a schedule, or whenever an
+              Run this workflow automatically on a schedule, or whenever an
               external system POSTs to a webhook URL.
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 shrink-0">
             <Button
               variant="outline"
               size="sm"
@@ -370,7 +370,7 @@ export function TriggersPanel({ workflowId }: Props) {
                     {t.kind === "webhook" ? (
                       <div className="mt-2">
                         <Label className="text-xs text-muted-foreground">
-                          Webhook URL — POST any JSON body to fire
+                          Webhook URL. POST any JSON body to fire
                         </Label>
                         <div className="flex items-center gap-2 mt-1">
                           <code className="flex-1 text-xs bg-muted px-3 py-2 rounded font-mono truncate">
