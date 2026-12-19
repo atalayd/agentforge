@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Sparkles, X, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -28,6 +28,10 @@ const STORAGE_KEY = "agentforge.onboarding.dismissed.v1";
 export function OnboardingTour() {
   const [step, setStep] = useState(0);
   const [open, setOpen] = useState(false);
+  const [location] = useLocation();
+  // The editor and the run page fill the screen, and the card would sit on
+  // the inspector or the step log. It comes back on the next list page.
+  const coversWork = /^\/workflows\/[^/]+/.test(location);
 
   useEffect(() => {
     // Shared run pages are for people who were sent a link, not app users.
@@ -48,7 +52,7 @@ export function OnboardingTour() {
     setOpen(false);
   };
 
-  if (!open) return null;
+  if (!open || coversWork) return null;
   const s = STEPS[step];
   return (
     <div
