@@ -192,7 +192,7 @@ async function runSlackPostMessage(
   }
   if (parsed.protocol !== "https:") {
     throw new Error(
-      `Refusing to post over ${parsed.protocol} — Slack webhooks must be https.`,
+      `Slack webhook URLs must use https. This one uses ${parsed.protocol.replace(/:$/, "")}.`,
     );
   }
   if (parsed.hostname !== "hooks.slack.com") {
