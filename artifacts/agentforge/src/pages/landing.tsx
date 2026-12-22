@@ -10,7 +10,6 @@ import {
   type Variants,
 } from "framer-motion";
 import {
-  TerminalSquare,
   Zap,
   Network,
   Bot,
@@ -177,9 +176,7 @@ function GlassNav() {
         <Link href="/" className="flex items-center gap-2 group">
           <div className="relative">
             <div className="absolute inset-0 rounded-lg bg-orange-500/40 blur-md group-hover:bg-orange-500/60 transition-colors" />
-            <div className="relative h-8 w-8 rounded-lg bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center">
-              <TerminalSquare className="h-4 w-4 text-white" />
-            </div>
+            <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" className="relative h-8 w-8" />
           </div>
           <span className="font-semibold text-base tracking-tight text-white">
             AgentForge
@@ -759,9 +756,7 @@ export default function Landing() {
       <footer className="relative border-t border-white/5 py-12 px-6 lg:px-10">
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4 text-sm text-zinc-500">
           <div className="flex items-center gap-2">
-            <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center">
-              <TerminalSquare className="h-4 w-4 text-white" />
-            </div>
+            <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" className="h-7 w-7" />
             <span className="text-zinc-300 font-semibold">AgentForge</span>
             <span className="text-zinc-600">
               © {new Date().getFullYear()}
