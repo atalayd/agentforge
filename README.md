@@ -17,14 +17,17 @@ The link opens a sample team with one lead and four helpers. Each of these takes
 ## How it works
 
 ```mermaid
+%%{init: {"flowchart": {"rankSpacing": 26, "nodeSpacing": 22}}}%%
 flowchart LR
-  UI[Canvas and run view] --> API[Express API]
-  API --> EX[Executor]
-  EX --> M[OpenAI or demo model]
-  EX --> T[Search, HTTP, JSON, Slack]
-  EX -- every step --> DB[(Postgres or PGlite)]
-  DB --> V[Replay, compare, share]
+  UI["Canvas and<br/>run view"] --> API["Express<br/>API"]
+  API --> EX["Executor"]
+  EX --> M["OpenAI or<br/>demo model"]
+  EX --> T["Search, HTTP,<br/>JSON, Slack"]
+  EX -- every step --> DB[("Postgres<br/>or PGlite")]
+  DB --> V["Replay,<br/>compare,<br/>share"]
   EX -. live events .-> UI
+  V ~~~ gap["&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"]
+  style gap fill:none,stroke:none
 ```
 
 The executor walks the graph from the Input node. A lead (the Orchestrator node) offers the agents and tools connected to it to the model as functions, and the model picks which one to call next, for a set number of rounds.
