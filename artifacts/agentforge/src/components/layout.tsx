@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useGetMe } from "@workspace/api-client-react";
-import { LayoutDashboard, Users, GitMerge, Activity, LogOut, TerminalSquare, Sparkles, Settings, ScrollText, Shield, Menu } from "lucide-react";
+import { LayoutDashboard, Users, GitMerge, Activity, LogOut, Sparkles, Settings, ScrollText, Shield, Menu } from "lucide-react";
 import { useAuthState } from "@/lib/auth";
 import { useServerStatus } from "@/lib/server-status";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -105,7 +105,7 @@ function AccountFooter() {
 function Logo() {
   return (
     <Link href="/dashboard" className="flex items-center gap-2 hover:opacity-80 transition-opacity">
-      <TerminalSquare className="h-6 w-6 text-primary" />
+      <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" className="h-6 w-6" />
       <span className="font-bold text-lg tracking-tight">AgentForge</span>
     </Link>
   );
