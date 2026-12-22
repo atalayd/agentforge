@@ -1,20 +1,43 @@
 # AgentForge
 
-AgentForge is a visual editor for teams of AI agents. You draw the team on a canvas, press Run, and watch a lead agent pass the work to the others while every step and its token cost appear as they happen.
+AgentForge lets you draw a team of AI agents on a canvas and press Run. A lead agent passes the work around while you watch each step, the token count and the estimated cost arrive live.
 
-![A run of the sample workflow: the research lead hands off to a search tool, a researcher and a writer while the step log streams on the right](docs/run.gif)
+![A run of the sample team: the research lead calls a search tool, a researcher, a writer and a fact checker in turn while tokens and cost count up, then the finished brief appears](docs/run.gif)
 
-## What you can do
+**[Open AgentForge in your browser](https://www.atalaydurdu.com/live/agentforge#/workflows/00000000-0000-4000-b000-000000000001)**. There is nothing to install, the data is made up and a reload starts over.
 
-- Build a workflow by dragging agents, an orchestrator and tools onto a canvas and connecting them.
-- Give each agent its own instructions and model, then try it on its own in a chat playground.
-- Run a workflow and follow it live. The active step glows, the path the work took animates, the step log streams in, and the token and cost totals count up.
-- Open any past run to replay it at its own pace, run it again with the same input, or compare two runs step by step.
-- Start runs from a webhook URL or a cron schedule. Publish a version and triggers keep using it while you edit the draft.
-- Share a read-only link to a run.
-- Save a Slack webhook or an API key. It is encrypted with AES-256-GCM and the API never sends it back.
+## Things to try
 
-## Try it in two minutes
+The link opens a sample team with one lead and four helpers. Each of these takes under a minute on a computer.
+
+1. Press **Watch them work** and follow the orange node. Note what the run cost.
+2. Open **Runs** in the sidebar, view a run from an earlier day and press **Replay**.
+3. Go back to the Research brief workflow, click **Fact checker** and press Delete. Then press **Run** and **Start run**. Set the cost and the end of the answer beside your first run.
+
+## How it works
+
+```mermaid
+%%{init: {"flowchart": {"rankSpacing": 26, "nodeSpacing": 22, "minNodeWidth": 60, "wrappingWidth": 200}}}%%
+flowchart LR
+  UI["Canvas and<br/>run view"] --> API["Express<br/>API"]
+  API --> EX["Executor"]
+  EX --> M["OpenAI or<br/>demo model"]
+  EX --> T["Search, HTTP,<br/>JSON, Slack"]
+  EX -- every step --> DB[("Postgres<br/>or PGlite")]
+  DB --> V["Replay,<br/>compare,<br/>share"]
+  EX -. live events .-> UI
+  V ~~~ r1[" "] ~~~ r2[" "]
+  classDef room fill:none,stroke:none
+  class r1,r2 room
+```
+
+The executor walks the graph from the Input node. A lead (the Orchestrator node) offers the agents and tools connected to it to the model as functions, and the model picks which one to call next, for a set number of rounds.
+
+The design decision I would defend is that everything a run does is saved as an event before the browser hears about it: a step starting, a chunk of text, a new cost total. The live view is drawn from those events, and replay reads the same rows again. Compare and the shared run page are built from them too. An old run can be watched again without calling a model, and there is no second record that could disagree with the first.
+
+You can also give each agent its own instructions and model, try it alone in a chat playground, start runs from a webhook or a cron schedule, publish a version that triggers keep using while you edit, and save a Slack webhook or API key that is encrypted and never sent back.
+
+## Run it yourself
 
 You need Node 22.12 or later and pnpm 10. You don't need an API key, an account or a database.
 
@@ -25,56 +48,19 @@ pnpm install
 pnpm dev
 ```
 
-Open http://localhost:5173. You land on the dashboard as a local user, with one sample workflow called Research brief. Open it, press Run, then Start run.
+Open http://localhost:5173, open the Research brief workflow, press **Run**, then **Start run**.
 
-With no OpenAI key, every agent answers with made-up sample text, web search returns example.org links, and the run page has a banner that says so. The timing, token counts and cost are simulated as well, so you can see how a run looks without paying for one.
-
-Your data is kept in `.local/pglite`. Delete that folder to start fresh.
-
-![The editor with the Research brief workflow: an orchestrator connected to a search tool, three agents and an output](docs/editor.png)
-
-## How it works
-
-```mermaid
-flowchart LR
-  UI["React app: canvas and run view"] -->|REST| API["Express API"]
-  API -->|server-sent events| UI
-  API --> EX["Executor"]
-  EX --> M["OpenAI, or the demo model"]
-  EX --> T["Tools: web search, HTTP, JSON, Slack"]
-  EX --> DB[("Postgres, or embedded PGlite")]
-```
-
-The executor walks the graph in order, starting from the Input node. An orchestrator node offers its connected agents and tools to the model as functions, and the model picks which one to call next, for a set number of rounds. Each step is saved as an event and pushed to the browser over server-sent events. Replay and compare read those saved events, so you can play an old run back step by step or set it beside another.
-
-## Connect real services
-
-Copy `.env.example` to `.env` and fill in what you need. Restart `pnpm dev` after changing it.
-
-- `OPENAI_API_KEY` switches demo mode off and calls the real models. `OPENAI_BASE_URL` points it at Azure OpenAI or another compatible endpoint.
-- `DATABASE_URL` uses Postgres instead of the embedded database. Tables are created on start, so point it at an empty database the first time.
-- `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` and `VITE_CLERK_PUBLISHABLE_KEY` turn on sign-in with Clerk. `ADMIN_EMAILS` lists who gets the admin page.
-- `AGENTFORGE_ENCRYPTION_KEY` (64 hex characters) is required in production. In development a key file is created in `.local/`.
-
-Web search uses the DuckDuckGo instant answer API and needs no key. The Slack tool posts through an incoming webhook you save under Settings.
-
-A webhook trigger expects a JSON object and hands it to the workflow as text. Posting `{"topic": "Tidal power"}` makes that whole JSON string the run input.
+With no OpenAI key the app is in demo mode, and the run page says so. Agents answer with made-up text, web search returns example.org links, and the timing, token counts and cost are simulated. The lead's choices are scripted as well: it calls each connected helper once, in order. With a real key the model decides.
 
 ## Good to know
 
-AgentForge is a working prototype. These are the limits I know about:
-
-- Steps run one at a time in graph order, even where two branches could run side by side.
-- Stop cuts off the step that is running, and no later step starts. Tokens from the cut-off call are left out of the run's totals, though with a real key OpenAI may still bill for the part it already wrote.
-- A past run is drawn on the workflow's current canvas. If you delete or move nodes after a run, its replay uses the new layout.
-- Nodes that no path from the Input node reaches are skipped, so a node you dropped and never connected does not run.
-- Demo answers are canned text with your topic dropped in. Two demo runs with the same input give the same text, so compare shows "Identical". Change the input to see a real difference.
-- The HTTP tool resolves every host and refuses private, loopback and cloud metadata addresses, on each redirect too. It still lets a model fetch URLs, so think before you open it to strangers.
-- Local mode has one user and no sign-in. Don't put it on the internet like that.
-- The admin page, invite codes and the Pro tier were built for a hosted setup with Clerk sign-in. There is no billing behind the Pro tier. In local mode the admin page shows stats, users and activity, and invite codes are hidden.
 - I have not tested real OpenAI calls, Clerk sign-in, Postgres or Slack posting in this version. The tests and the demo use the embedded database and the demo model.
-- Editing the canvas needs a screen at least 768 pixels wide. On a phone you can open a workflow, run it and watch the run.
-- `pnpm test` runs the API tests: how the orchestrator picks the next step, run states, stopping a run, replay and compare, credential encryption, token and cost totals, the admin user list and the HTTP tool's address checks.
+- Steps run one at a time, even where two branches could run side by side.
+- A past run is drawn on the workflow's current canvas. If you delete a node afterwards, replay leaves it off the canvas and compare leaves it out.
+- The HTTP tool refuses private, loopback and cloud metadata addresses, but it still lets a model fetch public URLs. Think before you open it to strangers.
+- Without sign-in there is one local user. Don't put it on the internet like that.
+
+Real models, Postgres, sign-in, environment variables and the remaining notes are in [docs/setup.md](docs/setup.md).
 
 ## Licence
 
