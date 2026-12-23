@@ -1,7 +1,7 @@
 import OpenAI from "openai";
 
 // Importing this module never throws. Without a usable OPENAI_API_KEY the
-// server runs in demo mode (see artifacts/api-server/src/lib/ai.ts) and this
+// server runs in demo mode (see apps/api-server/src/lib/ai.ts) and this
 // client is never called.
 const apiKey = process.env.OPENAI_API_KEY?.trim();
 const baseURL = process.env.OPENAI_BASE_URL?.trim();

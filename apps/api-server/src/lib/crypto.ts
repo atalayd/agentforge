@@ -38,7 +38,7 @@ function loadMasterKey(): Buffer {
   // Resolve relative to this file (compiled to dist/), then walk up to the
   // monorepo root. cwd-relative paths are unreliable across launchers.
   const here = path.dirname(fileURLToPath(import.meta.url));
-  // dist/ → artifacts/api-server/ → artifacts/ → <repo root>
+  // dist/ → apps/api-server/ → apps/ → <repo root>
   const repoRoot = path.resolve(here, "../../..");
   const cacheDir = path.join(repoRoot, ".local");
   const keyPath = path.join(cacheDir, "agentforge.encryption.key");

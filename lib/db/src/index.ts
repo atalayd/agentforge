@@ -10,7 +10,7 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import pg from "pg";
 import * as schema from "./schema";
 
-// The server is bundled into artifacts/api-server/dist and tests run from
+// The server is bundled into apps/api-server/dist and tests run from
 // source, so paths are resolved from the workspace root rather than from
 // this file or the current directory.
 function findRepoRoot(start: string): string {
