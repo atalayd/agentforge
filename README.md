@@ -33,7 +33,7 @@ flowchart LR
 
 The executor walks the graph from the Input node. A lead (the Orchestrator node) offers the agents and tools connected to it to the model as functions, and the model picks which one to call next, for a set number of rounds.
 
-The design decision I would defend is that everything a run does is saved as an event before the browser hears about it: a step starting, a chunk of text, a new cost total. The live view is drawn from those events, and replay reads the same rows again. Compare and the shared run page are built from them too. An old run can be watched again without calling a model, and there is no second record that could disagree with the first.
+Every run event is saved before the browser sees it: a step starting, a chunk of text, a new cost total. The live view is drawn from those events, and replay reads the same rows again. Compare and the shared run page are built from them too. An old run can be watched again without calling a model, and there is no second record that could disagree with the first.
 
 You can also give each agent its own instructions and model, try it alone in a chat playground, start runs from a webhook or a cron schedule, publish a version that triggers keep using while you edit, and save a Slack webhook or API key that is encrypted and never sent back.
 
