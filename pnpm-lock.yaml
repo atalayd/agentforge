@@ -73,7 +73,7 @@ importers:
         specifier: ~5.9.2
         version: 5.9.3
 
-  artifacts/agentforge:
+  apps/agentforge:
     dependencies:
       '@types/dagre':
         specifier: ^0.7.54
@@ -275,7 +275,7 @@ importers:
         specifier: 'catalog:'
         version: 3.25.76
 
-  artifacts/api-server:
+  apps/api-server:
     dependencies:
       '@clerk/express':
         specifier: ^1.7.65
